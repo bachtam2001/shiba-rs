@@ -132,9 +132,11 @@ bot, through `sqlx` with embedded migrations, path from `DATABASE_URL` (default 
 No server to run; a backup is a copy of the file. `sqlx` keeps a later move to Postgres to a URL change plus
 small SQL fixes.
 
-- turto's per-server state (settings and queue) stays in memory as today and is saved as one JSON row per
-  server in `guild_state`, every 60 s and on shutdown, in one transaction. A crash loses at most 60 s, never
-  half a file.
+- turto's per-server state (settings, queue, bans) stays in an in-memory map for instant reads, and every
+  command that changes it writes that server's row in `guild_state` (one JSON row per server) right after the
+  change, plus once on shutdown. A crash loses nothing. Chosen 2026-12-19 over a 60 s snapshot (could lose 60 s)
+  and over dropping the map (3x the work, turto upstream stops merging cleanly). Live player state (`playing`)
+  stays in memory only.
 - New data lives in real tables, written when it happens: `collections` + `collection_songs`, `plays`,
   `guess_points`, `guess_genres`.
 - First start with an empty database and an existing `guilds.json`: it is imported, then renamed to
