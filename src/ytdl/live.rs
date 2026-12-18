@@ -9,14 +9,19 @@
 //! The child process is owned by that stream, so it dies with it: skipping a live track,
 //! leaving, or dropping the `Input` leaves no ffmpeg behind.
 //!
-//! Only live sources need ffmpeg -- an ordinary video is fetched as bytes and decoded by
-//! symphonia as before.
+//! ffmpeg is what an audio effect rides on, and what a live source is decoded through:
+//! an ordinary video is fetched as bytes and decoded by symphonia, while a track played
+//! with effects has its bytes piped into ffmpeg's stdin.
 
 use super::YouTubeDlMetadata;
 use songbird::input::{AudioStream, Input, LiveInput};
 use std::{
     io::{Read, Seek, SeekFrom},
     process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use symphonia::core::io::MediaSource;
 
@@ -137,9 +142,23 @@ pub fn ffmpeg_available() -> bool {
 ///
 /// Reconnects are on because a live stream drops -- an HLS playlist or a googlevideo
 /// connection ends, and without them the audio stops for good. The output is stereo
-/// 48 kHz s16 PCM on stdout, which [`PcmSource`] carries into songbird. Task 15 puts its
-/// filter chain on the same arguments.
+/// 48 kHz s16 PCM on stdout, which [`PcmSource`] carries into songbird. An audio effect
+/// rides on the same arguments through [`live_args_with_chain`].
 pub fn ffmpeg_args(url: &str, headers: &[(String, String)]) -> Vec<String> {
+    ffmpeg_args_inner(url, headers, None)
+}
+
+/// The live command line with an audio filter chain on it, right in front of the PCM
+/// output.
+pub(super) fn live_args_with_chain(
+    url: &str,
+    headers: &[(String, String)],
+    chain: &str,
+) -> Vec<String> {
+    ffmpeg_args_inner(url, headers, Some(chain))
+}
+
+fn ffmpeg_args_inner(url: &str, headers: &[(String, String)], chain: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-hide_banner".to_owned(),
         "-loglevel".to_owned(),
@@ -164,9 +183,24 @@ pub fn ffmpeg_args(url: &str, headers: &[(String, String)]) -> Vec<String> {
         args.push(joined);
     }
 
-    for arg in [
-        "-i", url, "-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1",
-    ] {
+    args.push("-i".to_owned());
+    args.push(url.to_owned());
+    args.extend(output_args(chain));
+
+    args
+}
+
+/// The end every ffmpeg path shares: the video thrown away, and the audio out as stereo
+/// 48 kHz s16 PCM on stdout. An effect is `-af <chain>` just before it.
+fn output_args(chain: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = vec!["-vn".to_owned()];
+
+    if let Some(chain) = chain {
+        args.push("-af".to_owned());
+        args.push(chain.to_owned());
+    }
+
+    for arg in ["-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1"] {
         args.push(arg.to_owned());
     }
 
@@ -182,8 +216,31 @@ pub async fn play_live(meta: &YouTubeDlMetadata) -> Result<Input, LiveError> {
         return Err(LiveError::NoFfmpeg);
     }
 
-    let args = ffmpeg_args(&meta.url, &sorted_headers(meta));
-    tracing::debug!(arg_count = args.len(), "starting ffmpeg for a live source");
+    start_ffmpeg(ffmpeg_args(&meta.url, &sorted_headers(meta)))
+}
+
+/// Start one live source with an audio filter chain on it.
+///
+/// A live stream has no position to start from, so the chain is applied to whatever the
+/// stream is carrying when it is turned on.
+pub(super) async fn play_live_filtered(
+    meta: &YouTubeDlMetadata,
+    chain: &str,
+) -> Result<Input, LiveError> {
+    if !ffmpeg_available() {
+        return Err(LiveError::NoFfmpeg);
+    }
+
+    start_ffmpeg(live_args_with_chain(
+        &meta.url,
+        &sorted_headers(meta),
+        chain,
+    ))
+}
+
+/// Start ffmpeg on the given command line and wrap its stdout for songbird.
+fn start_ffmpeg(args: Vec<String>) -> Result<Input, LiveError> {
+    tracing::debug!(arg_count = args.len(), "starting ffmpeg");
 
     let child = Command::new("ffmpeg")
         .args(&args)
@@ -200,6 +257,75 @@ pub async fn play_live(meta: &YouTubeDlMetadata) -> Result<Input, LiveError> {
         }),
         None,
     ))
+}
+
+/// Start a track whose bytes arrive on ffmpeg's stdin, with a filter chain on them.
+///
+/// The ordinary path hands symphonia the file's bytes and lets it demux them; with an
+/// effect on, ffmpeg decodes them instead, so the tail file is piped into ffmpeg and its
+/// stdout is what songbird plays. `start` is a position in the *source*: a pipe cannot be
+/// seeked, so [`piped_args`] puts `-ss` behind `-i` and ffmpeg decodes past it.
+pub(super) fn play_piped(
+    tail: &super::tail::TailHandle,
+    chain: &str,
+    start: f64,
+) -> Result<Input, LiveError> {
+    if !ffmpeg_available() {
+        return Err(LiveError::NoFfmpeg);
+    }
+
+    let args = piped_args(chain, start);
+
+    let mut child = Command::new("ffmpeg")
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(LiveError::Spawn)?;
+
+    let stdin = child
+        .stdin
+        .take()
+        .expect("ffmpeg was spawned with a piped stdin");
+
+    let source = PcmSource::new(child);
+
+    // The pump owns the reader and the pipe, and ends when the download does, when the
+    // pipe breaks, or when the `Input` below is dropped and takes ffmpeg with it.
+    tail.feed_stdin(stdin, source.alive())
+        .map_err(LiveError::Spawn)?;
+
+    Ok(Input::Live(
+        LiveInput::Raw(AudioStream {
+            input: Box::new(source),
+        }),
+        None,
+    ))
+}
+
+/// The command line for a track piped in on stdin, with a filter chain on it.
+///
+/// `-ss` sits behind `-i` because a pipe cannot be seeked: ffmpeg decodes from the top of
+/// the pipe and discards up to the position. The position is the source's own, so what a
+/// listener has heard maps onto it through
+/// [`source_position`](crate::player::filters::source_position).
+pub(super) fn piped_args(chain: &str, start: f64) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-hide_banner".to_owned(),
+        "-loglevel".to_owned(),
+        "error".to_owned(),
+        "-i".to_owned(),
+        "pipe:0".to_owned(),
+        "-ss".to_owned(),
+        format!("{start:.3}"),
+        "-af".to_owned(),
+        chain.to_owned(),
+    ];
+
+    args.extend(output_args(None));
+
+    args
 }
 
 /// The metadata's headers as ordered pairs: a `HashMap` iterates in a random order, and
@@ -225,9 +351,13 @@ fn sorted_headers(meta: &YouTubeDlMetadata) -> Vec<(String, String)> {
 /// at the start of the stream and everything behind it is samples: s16 pairs read from
 /// the pipe, widened to `f32` in [-1, 1]. The stream is neither seekable nor of a known
 /// length -- a live source has neither.
-struct PcmSource {
+pub(super) struct PcmSource {
     /// Kept only so the child dies with the stream.
     child: Option<Child>,
+    /// Whether the process behind it is still there. Cleared when it dies, so whatever is
+    /// feeding its stdin -- a tail pump on a blocking thread -- stops instead of waiting
+    /// for a download nobody will listen to.
+    alive: Arc<AtomicBool>,
     /// ffmpeg's stdout. A test can hand over any reader instead.
     reader: Box<dyn Read + Send + Sync>,
     /// Converted bytes waiting to be read out.
@@ -237,7 +367,7 @@ struct PcmSource {
 }
 
 impl PcmSource {
-    fn new(child: Child) -> Self {
+    pub(super) fn new(child: Child) -> Self {
         let mut child = child;
         let stdout = child
             .stdout
@@ -246,10 +376,16 @@ impl PcmSource {
 
         Self {
             child: Some(child),
+            alive: Arc::new(AtomicBool::new(true)),
             reader: Box::new(stdout),
             pending: header().to_vec().into(),
             held: None,
         }
+    }
+
+    /// The flag cleared when the process dies, to hand to whatever feeds its stdin.
+    pub(super) fn alive(&self) -> Arc<AtomicBool> {
+        self.alive.clone()
     }
 
     /// The same source over an arbitrary reader, with the container header in front.
@@ -257,6 +393,7 @@ impl PcmSource {
     fn over(reader: Box<dyn Read + Send + Sync>) -> Self {
         Self {
             child: None,
+            alive: Arc::new(AtomicBool::new(true)),
             reader,
             pending: header().to_vec().into(),
             held: None,
@@ -334,6 +471,8 @@ impl Drop for PcmSource {
     /// No orphan process: the stream dying -- skipped, stopped, left, replaced -- takes
     /// ffmpeg with it.
     fn drop(&mut self) {
+        self.alive.store(false, Ordering::Relaxed);
+
         if let Some(child) = self.child.as_mut() {
             let _ = child.kill();
         }
@@ -357,7 +496,15 @@ mod tests {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    use super::{PcmSource, ffmpeg_args, is_live, play_live};
+    use crate::deps::{bun::setup_bun, uv::setup_uv};
+    use crate::models::config::YtdlpConfig;
+    use crate::player::filters::{Effect, Filters, ffmpeg_chain};
+    use crate::ytdl::{YouTubeDl, sidecar};
+
+    use super::{PcmSource, ffmpeg_args, is_live, live_args_with_chain, piped_args, play_live};
+
+    /// A song that has been up for years: the track the ignored playback test plays.
+    const SONG: &str = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 
     /// VOV3, measured 2026-12-19: an MPEG-TS HLS radio stream with no duration.
     const VOV3: &str = "https://audio-lss.vov.vn/live/vov3.m3u8";
@@ -463,6 +610,66 @@ mod tests {
         );
     }
 
+    /// A filter chain on a live source rides in front of the PCM output, and nothing else
+    /// about the command line changes.
+    #[test]
+    fn a_live_chain_sits_in_front_of_the_output() {
+        assert_eq!(
+            live_args_with_chain(VOV3, &[], "bass=g=4"),
+            vec![
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-reconnect",
+                "1",
+                "-reconnect_streamed",
+                "1",
+                "-reconnect_delay_max",
+                "5",
+                "-i",
+                VOV3,
+                "-vn",
+                "-af",
+                "bass=g=4",
+                "-f",
+                "s16le",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "pipe:1",
+            ]
+        );
+    }
+
+    /// The bytes arrive on stdin, and `-ss` sits behind `-i`: a pipe cannot be seeked, so
+    /// ffmpeg decodes past the position. The output is the same PCM the live path ends with.
+    #[test]
+    fn a_piped_track_reads_stdin_and_seek_behind_it() {
+        assert_eq!(
+            piped_args("bass=g=12", 30.0),
+            vec![
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                "pipe:0",
+                "-ss",
+                "30.000",
+                "-af",
+                "bass=g=12",
+                "-vn",
+                "-f",
+                "s16le",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "pipe:1",
+            ]
+        );
+    }
+
     /// The container songbird probes for, with the rate and the channel count behind it.
     #[test]
     fn the_container_header_comes_first() {
@@ -535,6 +742,56 @@ mod tests {
             seconds >= 5.0,
             "only {seconds:.1} s of the 10 s was not silence"
         );
+
+        Ok(())
+    }
+
+    /// A real song played with bass boost on it: ten seconds of a YouTube track through
+    /// the filter chain must carry audio that is not silence.
+    ///
+    /// This is the whole path a `/filter` turn-on takes: the track is downloaded as usual,
+    /// its tail file is piped into ffmpeg's stdin, and what comes back out is what is
+    /// played.
+    #[tokio::test]
+    #[ignore = "downloads a real track; needs ffmpeg on PATH and the network"]
+    async fn bass_boost_plays_a_real_song() -> Result<(), std::io::Error> {
+        let config = std::sync::Arc::new(YtdlpConfig::default());
+        let uv_dir = std::env::temp_dir().join("turto-uv-e2e");
+
+        setup_bun(&config, "bun").await.expect("setup_bun");
+        setup_uv(&config, &uv_dir).await.expect("setup_uv");
+        sidecar::init(&config).await.expect("sidecar init");
+
+        let mut filters = Filters::default();
+        filters.turn_on(Effect::BassBoost(3));
+
+        let ytdl = YouTubeDl::new(SONG);
+        let (meta, input) = ytdl
+            .play_with(&filters, None)
+            .await
+            .expect("a filtered track must start");
+
+        assert!(!is_live(&meta), "a video is not a live stream");
+        assert_eq!(
+            ffmpeg_chain(&filters).as_deref(),
+            Some("bass=g=12"),
+            "the chain the test asked for"
+        );
+
+        let seconds = tokio::task::spawn_blocking(move || non_silent_seconds(input, 10))
+            .await
+            .expect("the reader did not panic")?;
+
+        println!("{seconds:.1} s of the 10 s was not silence");
+
+        assert!(
+            seconds >= 5.0,
+            "only {seconds:.1} s of the 10 s was not silence"
+        );
+
+        // The yt-dlp sidecar is a process of its own: leaving it running keeps the run
+        // going long after the test itself is done.
+        sidecar::shutdown().await;
 
         Ok(())
     }

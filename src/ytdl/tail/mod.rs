@@ -22,13 +22,15 @@ use futures::task::AtomicWaker;
 use songbird::input::{AsyncAdapterStream, AsyncMediaSource, AudioStream, Input, LiveInput};
 use std::{
     future::Future,
-    io::{Read, SeekFrom},
+    io::{Read, SeekFrom, Write},
     pin::Pin,
+    process::ChildStdin,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     task::{Context, Poll},
+    time::Duration,
 };
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use tempfile::NamedTempFile;
@@ -252,6 +254,51 @@ impl AsyncMediaSource for TailReader {
     }
 }
 
+/// How much of the tail file is fed to the pipe at a time.
+const PIPE_CHUNK: usize = 64 * 1024;
+
+/// How long the pump waits before polling a caught-up reader again. The producer wakes
+/// the wakers it was given, and the pump has none to give it, so the wait is what moves.
+const PIPE_POLL: Duration = Duration::from_millis(20);
+
+/// Copy a tail reader into a pipe until the download ends.
+///
+/// Runs on a blocking thread, so there is no reactor to wake a reader that has caught up
+/// with the download: the reader is polled with a waker that does nothing, and the poll is
+/// simply retried after a short wait. A clean end is the producer finishing, which the
+/// reader reports as an empty read.
+fn pump(
+    mut reader: TailReader,
+    mut out: ChildStdin,
+    alive: Arc<AtomicBool>,
+) -> std::io::Result<()> {
+    let mut buf = [0u8; PIPE_CHUNK];
+    let waker = futures::task::noop_waker_ref();
+    let mut cx = Context::from_waker(waker);
+
+    loop {
+        // The process behind the pipe is gone: the track was skipped, stopped or left.
+        if !alive.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+
+        let mut read_buf = ReadBuf::new(&mut buf);
+
+        match Pin::new(&mut reader).poll_read(&mut cx, &mut read_buf) {
+            Poll::Ready(Ok(())) => {
+                let filled = read_buf.filled().len();
+                if filled == 0 {
+                    return Ok(());
+                }
+
+                out.write_all(read_buf.filled())?;
+            }
+            Poll::Ready(Err(err)) => return Err(err),
+            Poll::Pending => std::thread::sleep(PIPE_POLL),
+        }
+    }
+}
+
 /// The shared, keep-alive end of one tail file: it owns the backing tempfile and
 /// the progress state, so it can mint a [`TailReader`] whenever one is wanted and
 /// settle the file's fate when the producer returns. Cloning shares both (each
@@ -290,6 +337,31 @@ impl TailHandle {
             },
             TailWriter::new(write_handle, state, cancel),
         ))
+    }
+
+    /// Drain a fresh reader into a pipe, on a blocking thread: ffmpeg's stdin.
+    ///
+    /// The reader parks while the download catches up, and a blocking thread has no
+    /// reactor to wake a parked reader, so [`pump`] polls it by hand and waits between
+    /// polls. The pump ends when the download does, or when ffmpeg goes away and the pipe
+    /// breaks; either way nothing is left holding the file.
+    pub(super) fn feed_stdin(
+        &self,
+        stdin: ChildStdin,
+        alive: Arc<AtomicBool>,
+    ) -> std::io::Result<()> {
+        let reader = self.reader()?;
+
+        tokio::task::spawn_blocking(move || match pump(reader, stdin, alive) {
+            Ok(()) => tracing::debug!("the tail fed ffmpeg to its end"),
+            // ffmpeg going away first is the usual end: a finished or skipped track.
+            Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => {
+                tracing::debug!("the tail stopped feeding ffmpeg");
+            }
+            Err(err) => tracing::warn!(error = %err, "the tail could not feed ffmpeg"),
+        });
+
+        Ok(())
     }
 
     /// Mint a reader positioned at the start of the file. Valid at any point: it

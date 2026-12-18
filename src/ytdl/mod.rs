@@ -1,4 +1,7 @@
-use crate::ytdl::playlist::{YouTubeDlPlaylistOutput, YouTubePlaylist};
+use crate::{
+    player::filters::{self, Filters},
+    ytdl::playlist::{YouTubeDlPlaylistOutput, YouTubePlaylist},
+};
 use serde::Deserialize;
 use serenity::all::UserId;
 use songbird::input::Input;
@@ -273,18 +276,46 @@ impl YouTubeDl {
     /// so playback starts as soon as the first bytes land (instantly if the track was
     /// already warmed or played once).
     pub async fn play(&self) -> Result<(Arc<YouTubeDlMetadata>, Input), YouTubeDlError> {
+        self.play_with(&Filters::default(), None).await
+    }
+
+    /// Start playing this track with audio effects on it, from a position in its source.
+    ///
+    /// With nothing on this is [`Self::play`]. With effects on the bytes go through an
+    /// `ffmpeg` filter chain instead of symphonia, and `start` is where in the file the
+    /// playback begins -- a pipe cannot be seeked, so the chain is handed the position and
+    /// decodes past it. A live stream has no position, so `start` is ignored there.
+    pub async fn play_with(
+        &self,
+        filters: &Filters,
+        start: Option<f64>,
+    ) -> Result<(Arc<YouTubeDlMetadata>, Input), YouTubeDlError> {
         let meta = self.fetch_metadata().await?;
+        let chain = filters::ffmpeg_chain(filters);
 
         // A live source has no tail to attach to: its bytes are a stream that never ends,
         // and MPEG-TS is not something symphonia can demux, so ffmpeg decodes it.
         if live::is_live(&meta) {
             tracing::info!("live source; decoding through ffmpeg");
-            let input = live::play_live(&meta).await?;
+            let input = match &chain {
+                Some(chain) => live::play_live_filtered(&meta, chain).await?,
+                None => live::play_live(&meta).await?,
+            };
             return Ok((meta, input));
         }
 
         let handle = self.tail().await?;
-        Ok((meta, handle.input()?))
+
+        match &chain {
+            Some(chain) => {
+                tracing::debug!(chain, "playing through an ffmpeg filter chain");
+                Ok((
+                    meta,
+                    live::play_piped(&handle, chain, start.unwrap_or_default())?,
+                ))
+            }
+            None => Ok((meta, handle.input()?)),
+        }
     }
 
     /// Prime this track for its turn, without downloading it: the `/extract` always --

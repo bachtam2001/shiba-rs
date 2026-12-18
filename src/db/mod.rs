@@ -294,6 +294,8 @@ mod tests {
             // The history is session-only, so it is not part of what a round-trip has to
             // bring back.
             history: VecDeque::new(),
+            // The effects are session-only too: they are what this run listens with.
+            filters: crate::player::filters::Filters::default(),
         }
     }
 

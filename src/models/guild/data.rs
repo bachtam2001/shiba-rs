@@ -1,5 +1,5 @@
 use super::config::GuildConfig;
-use crate::{models::playlist::Playlist, ytdl::YouTubeDl};
+use crate::{models::playlist::Playlist, player::filters::Filters, ytdl::YouTubeDl};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -18,6 +18,12 @@ pub struct GuildData {
     /// restart starts it empty rather than replaying a song from yesterday.
     #[serde(skip)]
     pub history: VecDeque<YouTubeDl>,
+    /// The audio effects this server has on, in the order they were turned on.
+    ///
+    /// Kept in memory only, like the history: they are what this session listens with, so
+    /// a restart starts from no effects. They carry over to the next songs of the queue.
+    #[serde(skip)]
+    pub filters: Filters,
 }
 
 /// Remember `track` as played, keeping only the newest [`HISTORY_LIMIT`] songs.

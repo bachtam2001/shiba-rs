@@ -32,6 +32,7 @@ use tokio::sync::{Mutex, RwLock};
 use tracing::{Instrument, instrument};
 
 pub mod autoplay;
+pub mod filters;
 pub mod idle;
 pub mod vote;
 
@@ -40,15 +41,37 @@ pub mod vote;
 ///
 /// The one way to start a track, whatever the trigger. [`YouTubeDl::play`] attaches
 /// to the track's tail, so playback starts on the first bytes whether the queue had
-/// already warmed it or not -- it never waits for a whole download.
+/// already warmed it or not -- it never waits for a whole download. The audio effects the
+/// server has on are part of it, so the chain is whatever this server turned on.
 #[instrument(name = "play_track", skip_all, fields(guild = %ctx.guild_id, url = %ytdlfile.url()))]
 pub async fn play_track(
     ctx: PlayContext,
     call: Arc<Mutex<Call>>,
     ytdlfile: YouTubeDl,
 ) -> Result<Arc<YouTubeDlMetadata>, YouTubeDlError> {
+    play_from(ctx, call, ytdlfile, None).await
+}
+
+/// Start `ytdlfile` from a position in its own source, in seconds.
+///
+/// What a filter change does with the song that is playing: the position a listener has
+/// reached is a point in the played audio, and the chain plays that point out of a different
+/// place in the file, so the two are converted before the track is started again.
+#[instrument(name = "play_from", skip_all, fields(guild = %ctx.guild_id, url = %ytdlfile.url(), start))]
+pub async fn play_from(
+    ctx: PlayContext,
+    call: Arc<Mutex<Call>>,
+    ytdlfile: YouTubeDl,
+    start: Option<f64>,
+) -> Result<Arc<YouTubeDlMetadata>, YouTubeDlError> {
     tracing::info!("streaming track");
-    let (meta, input) = ytdlfile.play().await?;
+
+    // The effects are read under this guard and dropped before anything is awaited: the
+    // queue is one map every guild shares, and an extract held under it blocks the write
+    // every other guild's command makes.
+    let filters = ctx.data.entry(ctx.guild_id).or_default().filters.clone();
+
+    let (meta, input) = ytdlfile.play_with(&filters, start).await?;
     tokio::spawn(spawn_playback(ctx, call, input, ytdlfile).in_current_span());
 
     Ok(meta)
