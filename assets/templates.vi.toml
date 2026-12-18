@@ -1,0 +1,59 @@
+# Tin nhắn mà bot dùng khi ra lệnh nhạc thành công hay thất bại.
+#
+# Phần trong "{" và "}" là tham số của tin nhắn:
+#   "bot_voice_channel" là voice channel bot đang ở, hiển thị dạng mention
+#   "voice_channel"     là voice channel của người dùng
+#   "title"             là tên bài đang được phát / tạm dừng / dừng
+#   "volume"            là mức âm lượng, hiển thị bằng emoji số từ 0 tới 100
+#   "autoleave_status"  là trạng thái tự động rời, `on`, `empty`, `silent` hay `off`
+#   "playlist_length"   là độ dài hàng đợi của server
+#   "length"            là độ dài tính bằng giây của bài đang phát
+#   "seek_limit"        là giới hạn giây khi tua, đúng bằng tham số cùng tên trong config.toml
+#   "user"              là người bị ban / bỏ ban, hiển thị dạng mention
+#   "total_pages"       là tổng số trang của hàng đợi, hiển thị bằng emoji số
+#   "removed_number"    là số bài đã bị xoá, hiển thị bằng emoji số
+#   "from", "to"        là khoảng vị trí cần xoá
+#   "votes", "needed"   là số phiếu skip hiện tại và số phiếu cần có
+#
+# Muốn sửa thêm, copy file này ra thành `templates.toml` rồi sửa. Nếu muốn đổi ngôn ngữ
+# khác, thêm một section mới theo LCID mà Discord hỗ trợ, ví dụ `[vi]`, `[en-GB]`.
+
+[default]
+not_playing = "Không phát bài nào kêu skip má... <:voli:784077759001526272>"
+user_not_in_voice_channel = "Join vô voice channel đi rồi hãy kêu tao vào. <:hutthuoc:779543902617206804>"
+bot_not_in_voice_channel = "Có trong voice đâu mà đòi thoát ra má? <:voli:784077759001526272>"
+different_voice_channel = "Tao đang ở {bot_voice_channel} rồi, kêu tao qua đó nữa hả má <:triggerred:780123687541145620>"
+play = "▶️ {title}"
+pause = "⏸️ {title}"
+skip = "⏭️ {title}"
+skip_success = "⏭️✅"
+stop = "⏹️ {title}"
+join = "{voice_channel}⬅️🐢"
+leave = "⬅️🐢{voice_channel}"
+queue = "✅ {title}"
+remove = "❎ {title}"
+remove_all = "Dọn sạch hàng đợi rồi."
+invalid_remove_index = "Nhập một số hoặc một khoảng từ 1 tới {playlist_length} đi má."
+url_not_found = "Không tìm thấy `{url}`."
+invalid_url = "Nhập một link hay một tên bài hát hợp lệ đi má."
+volume = "🔊{volume}"
+toggle_autoleave = "Tự động rời: `{autoleave_status}`"
+seek_success = "⏩✅"
+invalid_seek = "Nhập một số giây từ 0 tới {seek_limit}."
+seek_not_allow = "Không cho tua tới thời điểm khác."
+backward_seek_not_allow = "Không cho tua ngược lại."
+seek_not_long_enough = "`{title}` chỉ dài có {length} giây thôi."
+administrator_only = "Lệnh này chỉ admin mới dùng được."
+user_got_banned = "{user} đã bị ban."
+user_already_banned = "{user} bị ban sẵn rồi mà."
+user_got_unbanned = "Đã bỏ ban cho {user}."
+user_not_banned = "{user} có bị ban đâu mà bỏ ban."
+banned_user_repsonse = "Bạn đang bị ban nên không dùng được lệnh nào hết."
+empty_playlist = "Hàng đợi rỗng."
+shuffle = "🔀✅"
+toggle_repeat = "🔂{repeat_status}"
+invalid_playlist_page = "Hàng đợi chỉ có {total_pages} trang thôi."
+remove_many = "🗑️{removed_number}"
+invalid_remove_range = "Xoá từ {from} tới {to} trong hàng đợi được không đây..."
+skip_vote = "Đã vote skip, số vote hiện tại: **{votes}/{needed}**"
+already_voted = "Bạn đã vote skip bài hát này rồi."

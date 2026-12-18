@@ -1,0 +1,127 @@
+# Cách dùng từng lệnh, dùng cho `/help` và cho phần mô tả của slash command.
+#
+# Phần mô tả ngắn (`short_description`) tối đa 100 ký tự, vì Discord giới hạn như vậy.
+# Phần dài (`description`) là nội dung `/help` hiển thị. Mỗi tham số của lệnh có một mô
+# tả riêng, trong section `[default.<tên_lệnh>.parameters]`.
+#
+# Đây là bản tiếng Việt được build sẵn vào bot. Muốn sửa hay thêm ngôn ngữ, copy file này
+# ra thành `help.toml`: mỗi section là một ngôn ngữ, `default` hoặc một LCID mà Discord
+# hỗ trợ như `en-GB`, và phần bạn thiếu sẽ dùng lại tiếng Việt bên dưới.
+
+[default.about]
+short_description = "Xem thông tin về con bot này."
+description = "Xem thông tin về Shiba và về những người làm ra nó."
+
+[default.autoleave]
+short_description = "Bật hoặc tắt tự động rời voice channel."
+description = """Bật (`on`, `empty`, `silent`) hoặc tắt (`off`) tự động rời. Khi bật, Shiba sẽ tự rời voice channel khi hàng đợi đã hết:
+- `on`: rời khi không có bài nào đang phát hoặc khi trong voice channel không còn ai
+- `empty`: rời khi trong voice channel không còn ai
+- `silent`: rời khi không có bài nào đang phát
+- `off`: không tự rời, ở lại đó tới khi bị `/leave`"""
+[default.autoleave.parameters]
+toggle = "Cách tự động rời, xem chi tiết trong `/help autoleave`"
+
+[default.ban]
+short_description = "Ban một người."
+description = "Ban người chỉ định (`user`), sau đó người đó không dùng được lệnh nào nữa. Chỉ admin hoặc chủ bot mới dùng được."
+[default.ban.parameters]
+user = "Người bị ban"
+
+[default.clear]
+short_description = "Xoá sạch hàng đợi."
+description = "Xoá sạch hàng đợi."
+
+[default.help]
+short_description = "Xem cách dùng từng lệnh."
+description = "Xem cách dùng từng lệnh, `command` là lệnh muốn xem."
+[default.help.parameters]
+command = "Lệnh muốn xem cách dùng"
+
+[default.insert]
+short_description = "Thêm bài vào đầu hàng đợi."
+description = """Thêm bài vào đầu hàng đợi. `url` có thể là một link hay một tên bài hát, Shiba sẽ tự tìm tên đó. Mấy nền tảng nào yt-dlp làm được đều thử được, và một link YouTube có playlist sẽ thêm cả playlist đó."""
+[default.insert.parameters]
+url = "Link hay tên bài hát muốn thêm vào đầu hàng đợi"
+
+[default.join]
+short_description = "Kêu Shiba vào voice channel bạn đang ở."
+description = "Kêu Shiba vào voice channel bạn đang ở. Nếu Shiba đang ở một voice channel khác thì không có gì xảy ra."
+
+[default.leave]
+short_description = "Cho Shiba rời voice channel hiện tại."
+description = "Cho Shiba rời voice channel hiện tại. Bạn phải đang ở cùng voice channel với Shiba."
+
+[default.pause]
+short_description = "Tạm dừng bài đang phát."
+description = "Tạm dừng bài đang phát. Gọi `/play` không có tham số để nghe tiếp."
+
+[default.play]
+short_description = "Phát nhạc, hoặc thêm bài đang phát vào hàng đợi."
+description = """Phát nhạc. Nếu Shiba chưa ở trong một voice channel nào thì nó vào voice channel của bạn. Tuỳ tình huống sẽ có mấy kiểu:
+1. Có `url`: bài đang được phát hoặc đang tạm dừng sẽ được đưa vào cuối hàng đợi, còn nếu không có bài nào đang phát thì bài `url` được phát ngay. `url` là một link hay một tên bài hát, Shiba sẽ tự tìm tên đó. Mấy nền tảng nào yt-dlp làm được đều thử được, và một link YouTube có playlist sẽ thêm cả playlist đó.
+2. Không có `url` và có một bài đang tạm dừng: bài đó được phát tiếp.
+3. Không có `url` và không có bài nào tạm dừng: phát bài đầu tiên trong hàng đợi."""
+[default.play.parameters]
+url = "Tùy chọn, link hay tên bài hát muốn phát"
+
+[default.playlist]
+short_description = "Xem hàng đợi hiện tại."
+description = """Xem hàng đợi hiện tại, dùng chung cho cả server. Bạn có thể nhập `page` để xem một trang, hoặc chọn trang ngay trong menu. Vì Discord chỉ cho menu 25 lựa chọn nên khi hàng đợi dài hơn 250 bài thì phải nhập `page`."""
+[default.playlist.parameters]
+page = "Tùy chọn, trang muốn xem"
+
+[default.playwhat]
+short_description = "Xem bài đang phát là bài gì."
+description = "Xem bài đang phát là bài gì."
+
+[default.queue]
+short_description = "Thêm bài vào cuối hàng đợi."
+description = """Thêm bài vào cuối hàng đợi. `url` có thể là một link hay một tên bài hát, Shiba sẽ tự tìm tên đó. Mấy nền tảng nào yt-dlp làm được đều thử được, và một link YouTube có playlist sẽ thêm cả playlist đó."""
+[default.queue.parameters]
+url = "Link hay tên bài hát muốn thêm vào cuối hàng đợi"
+
+[default.remove]
+short_description = "Xoá bài khỏi hàng đợi."
+description = """Xoá bớt bài khỏi hàng đợi, có hai cách:
+1. Chỉ nhập `which`: xoá bài ở vị trí `which` trong hàng đợi.
+2. Nhập cả `which` và `to_which`: xoá hết bài từ vị trí `which` tới `to_which`."""
+[default.remove.parameters]
+which = "Vị trí bài muốn xoá trong hàng đợi"
+to_which = "Tùy chọn, nếu có thì xoá hết bài từ `which` tới `to_which`"
+
+[default.repeat]
+short_description = "Bật hoặc tắt lặp lại bài."
+description = "Bật (`on`) hoặc tắt (`off`) lặp lại bài. Khi bật, Shiba phát lại đúng bài đang phát."
+[default.repeat.parameters]
+toggle = "`on` hay `off` để bật hoặc tắt lặp lại"
+
+[default.seek]
+short_description = "Tua bài đang phát tới một thời điểm."
+description = "Nếu đang có bài được phát hoặc bị tạm dừng, tua tới đúng `time` giây. Giới hạn của `time` là `seek_limit` giây trong `config.toml`."
+[default.seek.parameters]
+time = "Thời điểm muốn tua, tính bằng giây"
+
+[default.shuffle]
+short_description = "Xáo hàng đợi lại."
+description = "Xáo hàng đợi lại."
+
+[default.skip]
+short_description = "Vote skip bài đang phát."
+description = """Vote skip bài đang phát. Người gọi bài thì skip được ngay, còn những người khác thì phải vote: một lần skip cần quá số người nghe trong voice channel (không tính bot), nhiều nhất là 3 phiếu. Số phiếu được xoá mỗi khi đổi sang bài khác."""
+
+[default.stop]
+short_description = "Dừng bài đang phát."
+description = "Dừng bài đang phát."
+
+[default.unban]
+short_description = "Bỏ ban một người."
+description = "Bỏ ban người chỉ định (`user`) nếu người đó đang bị ban, và người đó dùng lại được mọi lệnh. Chỉ admin hoặc chủ bot mới dùng được."
+[default.unban.parameters]
+user = "Người được bỏ ban"
+
+[default.volume]
+short_description = "Chỉnh âm lượng."
+description = "Chỉnh âm lượng về `value`, từ 0 (tắt tiếng) tới 100. Âm lượng dùng chung cho cả server. Không nhập `value` thì bot báo âm lượng hiện tại."
+[default.volume.parameters]
+value = "Mức âm lượng, từ 0 tới 100"
