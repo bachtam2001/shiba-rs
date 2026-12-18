@@ -113,3 +113,31 @@ fn a_track_keeps_its_requester_across_save_and_load_without_it_still_loads() {
         "the requester must survive a save and load round trip"
     );
 }
+
+/// A server file written before the autoplay setting existed must still load, and the
+/// setting reads as off rather than failing the whole file.
+#[test]
+fn a_stored_server_without_autoplay_loads_as_off() {
+    let file = tempfile::NamedTempFile::new().expect("temp file");
+    std::fs::write(
+        file.path(),
+        r#"{
+            "123456789012345678": {
+                "config": {"auto_leave":"On","repeat":false,"volume":0.5,"banned":[]},
+                "playlist": []
+            }
+        }"#,
+    )
+    .expect("write fixture");
+
+    let guilds = Guilds::load(file.path()).expect("an old server file must load");
+
+    let entry = guilds
+        .get(&serenity::all::GuildId::new(123456789012345678))
+        .expect("the server must survive the load");
+
+    assert!(
+        !entry.config.autoplay,
+        "autoplay is off until someone turns it on"
+    );
+}

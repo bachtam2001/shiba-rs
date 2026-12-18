@@ -200,7 +200,10 @@ Mấy lệnh nhạc chỉ có ở bot mới: `/insert`, `/queue`, `/seek`, `/cle
 `/about`, `/help`.
 
 Mấy lệnh điều khiển hàng đợi của bot mới: `/back` (phát lại bài vừa phát), `/skipto <vị trí>`, `/move <từ> <đến>`,
-`/replay` (nghe lại từ đầu), `/grab` (gửi bài đang phát vào tin nhắn riêng của bạn).
+`/replay` (nghe lại từ đầu), `/grab` (gửi bài đang phát vào tin nhắn riêng của bạn), `/autoplay [on|off]` (hàng đợi
+hết thì phát tiếp từ bản mix YouTube của bài vừa nghe, không nhập thì đổi trạng thái hiện tại).
+
+`/help <tên lệnh>` chọn tên lệnh bằng autocomplete, nên lệnh nào cũng tra được.
 
 ### Mấy lệnh khác (prefix `>`)
 

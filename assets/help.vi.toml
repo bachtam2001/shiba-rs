@@ -12,6 +12,16 @@
 short_description = "Xem thông tin về con bot này."
 description = "Xem thông tin về Shiba và về những người làm ra nó."
 
+[default.autoplay]
+short_description = "Bật hoặc tắt tự động phát bài tiếp theo."
+description = """Bật (`on`) hoặc tắt (`off`) tự động phát tiếp. Khi bật, hàng đợi hết thì Shiba phát tiếp từ bản mix YouTube dựng cho bài vừa kết thúc, bỏ qua mấy bài server đã phát để không lặp lại:
+- `on`: hàng đợi hết vẫn phát tiếp
+- `off`: hết hàng đợi thì dừng, theo đúng tự động rời
+
+`/repeat` vẫn thắng autoplay; autoplay thắng việc tự động rời."""
+[default.autoplay.parameters]
+toggle = "Bật hay tắt, không nhập thì đổi trạng thái hiện tại"
+
 [default.autoleave]
 short_description = "Bật hoặc tắt tự động rời voice channel."
 description = """Bật (`on`, `empty`, `silent`) hoặc tắt (`off`) tự động rời. Khi bật, Shiba sẽ tự rời voice channel khi hàng đợi đã hết:

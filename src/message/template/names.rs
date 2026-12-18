@@ -37,6 +37,7 @@ pub enum TemplateName {
     EmptyPlaylist,
     Shuffle,
     ToggleRepeat,
+    ToggleAutoplay,
     InvalidPlaylistPage,
     RemoveMany,
     InvalidRemoveRange,
@@ -96,6 +97,7 @@ impl TemplateName {
             EmptyPlaylist => Template::parse("The playlist is empty."),
             Shuffle => Template::parse("🔀✅"),
             ToggleRepeat => Template::parse("🔂{repeat_status}"),
+            ToggleAutoplay => Template::parse("Autoplay: `{autoplay_status}`"),
             InvalidPlaylistPage => Template::parse("There's only {total_pages} in the playlist."),
             RemoveMany => Template::parse("🗑️{removed_number}"),
             InvalidRemoveRange => {

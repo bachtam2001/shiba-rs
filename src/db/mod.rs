@@ -224,6 +224,7 @@ mod tests {
             config: GuildConfig {
                 auto_leave: AutoleaveType::On,
                 repeat: true,
+                autoplay: false,
                 volume: GuildVolume::try_from(0.42_f32).expect("a volume in range"),
                 banned: HashSet::from([UserId::new(111111111111111111)]),
             },

@@ -7,6 +7,11 @@ use std::collections::HashSet;
 pub struct GuildConfig {
     pub auto_leave: AutoleaveType,
     pub repeat: bool,
+    /// Keep playing after the queue runs out, from YouTube's mix of the last song.
+    ///
+    /// Defaulted, since a `guilds.json` written before the field existed must still load.
+    #[serde(default)]
+    pub autoplay: bool,
     pub volume: GuildVolume,
     pub banned: HashSet<UserId>,
 }
@@ -16,6 +21,7 @@ impl Default for GuildConfig {
         GuildConfig {
             auto_leave: AutoleaveType::On,
             repeat: false,
+            autoplay: false,
             volume: GuildVolume::default(),
             banned: HashSet::default(),
         }

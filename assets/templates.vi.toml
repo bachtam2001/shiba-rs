@@ -6,6 +6,7 @@
 #   "title"             là tên bài đang được phát / tạm dừng / dừng
 #   "volume"            là mức âm lượng, hiển thị bằng emoji số từ 0 tới 100
 #   "autoleave_status"  là trạng thái tự động rời, `on`, `empty`, `silent` hay `off`
+#   "autoplay_status"   là trạng thái tự động phát tiếp, `on` hay `off`
 #   "playlist_length"   là độ dài hàng đợi của server
 #   "length"            là độ dài tính bằng giây của bài đang phát
 #   "seek_limit"        là giới hạn giây khi tua, đúng bằng tham số cùng tên trong config.toml
@@ -39,6 +40,7 @@ url_not_found = "Không tìm thấy `{url}`."
 invalid_url = "Nhập một link hay một tên bài hát hợp lệ đi má."
 volume = "🔊{volume}"
 toggle_autoleave = "Tự động rời: `{autoleave_status}`"
+toggle_autoplay = "Tự động phát bài tiếp: `{autoplay_status}`"
 seek_success = "⏩✅"
 invalid_seek = "Nhập một số giây từ 0 tới {seek_limit}."
 seek_not_allow = "Không cho tua tới thời điểm khác."

@@ -1,5 +1,5 @@
 use crate::models::alias::Command;
-use std::{cmp::Ordering, collections::HashMap, fmt, str::FromStr, sync::OnceLock};
+use std::{cmp::Ordering, fmt, str::FromStr, sync::OnceLock};
 
 /// One command's registration, submitted next to the command itself by the
 /// [`turto_command`](turto_macros::turto_command) attribute macro. It is the source of
@@ -10,8 +10,6 @@ pub struct CommandEntry {
     pub short_description: &'static str,
     /// The `/help` body.
     pub description: &'static str,
-    /// Whether `/help` leaves this command out of the commands it offers.
-    pub hide_in_help: bool,
     pub parameters: &'static [ParamMeta],
     /// The command constructor `#[poise::command]` generates from the function.
     pub build: fn() -> Command,
@@ -49,6 +47,15 @@ impl CommandKind {
     pub fn name(self) -> &'static str {
         self.0.name
     }
+
+    /// Find a command by name, ignoring case -- the way a typed command name is read, since
+    /// `/help` takes its argument as free text and offers it by autocomplete.
+    pub fn from_name(name: &str) -> Option<Self> {
+        registry()
+            .iter()
+            .copied()
+            .find(|kind| kind.name().eq_ignore_ascii_case(name))
+    }
 }
 
 /// Every registered command, ordered by name.
@@ -77,18 +84,6 @@ pub fn registry() -> &'static [CommandKind] {
     })
 }
 
-/// The commands `/help` offers as a choice, in the order Discord shows them.
-fn help_choices() -> &'static [CommandKind] {
-    static HELP_CHOICES: OnceLock<Vec<CommandKind>> = OnceLock::new();
-    HELP_CHOICES.get_or_init(|| {
-        registry()
-            .iter()
-            .copied()
-            .filter(|kind| !kind.entry().hide_in_help)
-            .collect()
-    })
-}
-
 /// A name that is not a registered command.
 #[derive(Debug, thiserror::Error)]
 #[error("`{0}` is not a command")]
@@ -102,40 +97,6 @@ impl FromStr for CommandKind {
         all.binary_search_by(|kind| kind.name().cmp(s))
             .map(|index| all[index])
             .map_err(|_| UnknownCommand(s.to_owned()))
-    }
-}
-
-/// A `hide_in_help` command must not be reachable as a `/help` argument, including
-/// from a hand-built interaction, so every lookup here goes through help_choices.
-impl poise::ChoiceParameter for CommandKind {
-    fn list() -> Vec<poise::CommandParameterChoice> {
-        help_choices()
-            .iter()
-            .map(|kind| poise::CommandParameterChoice {
-                name: kind.name().to_owned(),
-                localizations: HashMap::new(),
-                __non_exhaustive: (),
-            })
-            .collect()
-    }
-
-    fn from_index(index: usize) -> Option<Self> {
-        help_choices().get(index).copied()
-    }
-
-    fn from_name(name: &str) -> Option<Self> {
-        help_choices()
-            .iter()
-            .copied()
-            .find(|kind| kind.name().eq_ignore_ascii_case(name))
-    }
-
-    fn name(&self) -> &'static str {
-        self.0.name
-    }
-
-    fn localized_name(&self, _locale: &str) -> Option<&'static str> {
-        None
     }
 }
 

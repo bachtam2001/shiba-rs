@@ -84,6 +84,7 @@ pub enum TurtoMessageKind<'a> {
     BannedUserResponse,
     Shuffle,
     SetRepeat(bool),
+    SetAutoplay(bool),
     EmptyPlaylist,
     InvalidPlaylistPage {
         total_pages: usize,
@@ -210,6 +211,10 @@ impl Display for TurtoMessage<'_> {
             SetRepeat(repeat) => match repeat {
                 true => render!(ToggleRepeat, ("repeat_status", "✅")),
                 false => render!(ToggleRepeat, ("repeat_status", "❎")),
+            },
+            SetAutoplay(autoplay) => match autoplay {
+                true => render!(ToggleAutoplay, ("autoplay_status", "on")),
+                false => render!(ToggleAutoplay, ("autoplay_status", "off")),
             },
             EmptyPlaylist => render!(EmptyPlaylist),
             InvalidPlaylistPage { total_pages } => {

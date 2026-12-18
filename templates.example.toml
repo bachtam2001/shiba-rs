@@ -8,6 +8,7 @@
 # "url" is the url that provided by the users
 # "volume" is the volume being set, represented by number emojis, ranging from 0 to 100
 # "autoleave_status" is the status of autoleave, can be on or off, represented by emojis
+# "autoplay_status" is the status of autoplay, can be on or off
 # "playlist_length" is the length of the guild's playlist
 # "length" is the length of the item that is currently being played
 # "seek_limit" is the duration limitation of seeking, corresponding to the value with same name in config.toml
@@ -42,6 +43,7 @@ url_not_found = "Can't find `{url}`"
 invalid_url = "Please provide a valid url."
 volume = "🔊{volume}"
 toggle_autoleave = "Autoleave: `{autoleave_status}`"
+toggle_autoplay = "Autoplay: `{autoplay_status}`"
 seek_success = "⏩✅"
 invalid_seek = "Please enter a number between 0 and the seek limitation {seek_limit}."
 seek_not_allow = "Seeking is not allow."

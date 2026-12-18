@@ -449,13 +449,11 @@ mod tests {
         );
     }
 
-    /// A `hide_in_help` command is not a `/help` choice — but its short description is
-    /// still registered with Discord and still localizable, so it must remain
-    /// resolvable by name.
+    /// Every command keeps its own help text and is reachable by name, including the one
+    /// whose `/help` is about itself: nothing is hidden from the command list any more.
     #[test]
-    fn command_hidden_from_help_still_resolves() {
+    fn every_command_is_reachable_by_name() {
         let help = kind("help");
-        assert!(help.entry().hide_in_help);
 
         let config = HelpConfig::load("help.example.toml").expect("example help should parse");
         let zh = config.resolve(Some("zh-TW"), help);

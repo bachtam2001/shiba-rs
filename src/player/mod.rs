@@ -29,6 +29,7 @@ use std::{
 use tokio::sync::{Mutex, RwLock};
 use tracing::{Instrument, instrument};
 
+pub mod autoplay;
 pub mod vote;
 
 /// Start streaming `ytdlfile` on `call`, returning its metadata -- used by the
@@ -95,14 +96,16 @@ async fn spawn_playback(
     }
 }
 
-/// Decide what plays after a track ends: repeat the current track, advance to the
-/// next queued one, or auto-leave an empty queue. Called by the `track_end`
-/// trigger, so the queue policy lives here rather than in the event handler.
+/// Decide what plays after a track ends: repeat the current track, advance to the next
+/// queued one, carry on from the YouTube mix when autoplay is on, or auto-leave an empty
+/// queue. Called by the `track_end` trigger, so the queue policy lives here rather than in
+/// the event handler. In that order: repeat beats autoplay, and autoplay beats auto-leave.
 #[instrument(name = "advance", skip_all, fields(guild = %ctx.guild_id))]
 pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeDl) {
     let mut guild_data = ctx.data.entry(ctx.guild_id).or_default();
     let repeat = guild_data.config.repeat;
     let auto_leave = guild_data.config.auto_leave;
+    let autoplay = guild_data.config.autoplay;
     let next = if repeat {
         None
     } else {
@@ -110,10 +113,19 @@ pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeD
     };
 
     // A song that ended is remembered, before the next one starts, so `/back` can go
-    // back to it. Repeating is not an ending: the same song plays again.
+    // back to it and so autoplay does not play it again. Repeating is not an ending: the
+    // same song plays again.
     if !repeat {
         push_history(&mut guild_data.history, current.clone());
     }
+
+    // Autoplay compares a mix against what has been played. The ids are read under this
+    // guard, which is dropped before anything is awaited.
+    let recent = if autoplay {
+        autoplay::recent_ids(guild_data.history.iter())
+    } else {
+        HashSet::new()
+    };
     drop(guild_data);
 
     // Only a real advance empties a slot in the queue; repeating leaves it as it was.
@@ -136,7 +148,26 @@ pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeD
         if let Err(err) = play_track(ctx, call, next).await {
             tracing::warn!(error = %err, "failed to advance to next track");
         }
-    } else if auto_leave.leaves_on_empty_queue() {
+        return;
+    }
+
+    // An empty queue is not the end while autoplay is on: the next song comes from the mix
+    // of the one that ended. A mix that cannot be read, or one that has nothing left, falls
+    // through to the auto-leave decision instead.
+    if autoplay {
+        match autoplay::next(&current, &recent).await {
+            Ok(Some(track)) => {
+                if let Err(err) = play_track(ctx.clone(), call.clone(), track).await {
+                    tracing::warn!(error = %err, "failed to play an autoplay track");
+                }
+                return;
+            }
+            Ok(None) => tracing::info!("autoplay has nothing left to play"),
+            Err(err) => tracing::warn!(error = %err, "the autoplay mix could not be read"),
+        }
+    }
+
+    if auto_leave.leaves_on_empty_queue() {
         tracing::info!("queue empty; auto-leaving");
         let mut call = call.lock().await;
         leave(&mut call, ctx.guild_id).await;

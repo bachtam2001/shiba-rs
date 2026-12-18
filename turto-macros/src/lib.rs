@@ -16,14 +16,13 @@ use syn::{
 const SHORT_DESCRIPTION_LIMIT: usize = 100;
 
 /// The arguments `#[turto_command]` accepts.
-const ARGUMENTS: &[&str] = &["short", "long", "hide_in_help"];
+const ARGUMENTS: &[&str] = &["short", "long"];
 
 /// Register a `#[poise::command]` with turto's command registry.
 ///
 /// Place it directly above `#[poise::command(...)]`. `short` (the ≤100 char slash
 /// preview), `long` (the `/help` embed body) and a `#[description = "..."]` on every
-/// parameter are all required — omitting any of them is a compile error. Add the bare
-/// flag `hide_in_help` to keep the command out of the `/help` command list.
+/// parameter are all required — omitting any of them is a compile error.
 ///
 /// The function is re-emitted untouched and the registration is submitted beside it,
 /// reached only through `CommandKind` — there is no generated name to know.
@@ -70,7 +69,6 @@ fn expand(
 
     let short = take_required_lit(&args, "short")?;
     let long = take_required_lit(&args, "long")?;
-    let hide_in_help = has_flag(&args, "hide_in_help")?;
 
     // Discord rejects an over-long description when the command is registered, which
     // would only surface as a failed startup. Catch it here instead.
@@ -116,7 +114,6 @@ fn expand(
                 name: #name,
                 short_description: #short,
                 description: #long,
-                hide_in_help: #hide_in_help,
                 parameters: &[
                     #(
                         crate::models::command::ParamMeta {
@@ -172,22 +169,6 @@ fn take_required_lit(args: &Punctuated<Meta, Token![,]>, key: &str) -> syn::Resu
         proc_macro2::Span::call_site(),
         format!("#[turto_command] requires a string `{key} = \"...\"` argument"),
     ))
-}
-
-/// Whether a bare flag argument (e.g. `hide_in_help`) is present.
-fn has_flag(args: &Punctuated<Meta, Token![,]>, key: &str) -> syn::Result<bool> {
-    for arg in args {
-        if arg.path().is_ident(key) {
-            if !matches!(arg, Meta::Path(_)) {
-                return Err(syn::Error::new(
-                    arg.span(),
-                    format!("`{key}` is a flag, write it as a bare `{key}` with no value"),
-                ));
-            }
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// Find a `#[name = "literal"]` attribute and return its string literal, if present.
