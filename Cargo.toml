@@ -60,6 +60,7 @@ inventory = "0.3.25"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 ab_glyph = "0.2.33"
 sqlx = { version = "0.8.6", features = ["runtime-tokio", "sqlite", "migrate"] }
+deunicode = "1.6.2"
 
 [dependencies.serenity]
 version = "0.12.5"

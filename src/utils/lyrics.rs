@@ -143,6 +143,19 @@ pub fn split_lyrics(text: &str, max: usize) -> Vec<String> {
 /// The first lrclib result for `query` that has words in it, as the track name and the
 /// plain lyrics. `Ok(None)` when the search answers without any.
 pub async fn search(query: &str) -> Result<Option<(String, String)>, reqwest::Error> {
+    if let Some(found) = search_once(query).await? {
+        return Ok(Some(found));
+    }
+    // lrclib matches accented text poorly: `Chúng Ta Của Tương Lai` finds nothing while
+    // `Chung Ta Cua Tuong Lai` finds 11 songs (measured 2026-12-19). Retry without accents.
+    let plain = deunicode::deunicode(query);
+    if plain == query {
+        return Ok(None);
+    }
+    search_once(&plain).await
+}
+
+async fn search_once(query: &str) -> Result<Option<(String, String)>, reqwest::Error> {
     let body: Value = get_http_client()
         .get(SEARCH_URL)
         .query(&[("q", query)])
@@ -262,5 +275,14 @@ mod tests {
 
         assert!(name.contains("Bohemian"), "the result is named `{name}`");
         assert!(lyrics.contains("fantasy"), "the lyrics are `{lyrics}`");
+    }
+
+    /// An accented Vietnamese title finds nothing on lrclib as typed; the retry without
+    /// accents must find it.
+    #[tokio::test]
+    #[ignore = "needs the network"]
+    async fn finds_lyrics_for_an_accented_vietnamese_title() {
+        let found = search("Nơi Này Có Anh").await.expect("lrclib answered");
+        assert!(found.is_some_and(|(_, lyrics)| !lyrics.is_empty()));
     }
 }
