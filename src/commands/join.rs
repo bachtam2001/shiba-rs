@@ -104,20 +104,52 @@ pub async fn join(
     // replies below hold no reference into the cache.
     let named = match channel {
         Some(typed) => {
+            // Fetched before the cache guard below, since it may await the API.
+            let member = ctx.author_member().await.ok_or(CommandError::GuildOnly)?;
+            let bot_id = ctx.cache().current_user().id;
             let found = {
                 let guild = ctx.guild().ok_or(CommandError::GuildOnly)?;
+                // Only channels the caller may see and join are candidates, so a private
+                // channel cannot be reached, or even confirmed to exist, by name.
                 let channels: Vec<(ChannelId, String, ChannelType)> = guild
                     .channels
                     .values()
+                    .filter(|channel| {
+                        let perms = guild.user_permissions_in(channel, &member);
+                        perms.view_channel() && perms.connect()
+                    })
                     .map(|channel| (channel.id, channel.name.clone(), channel.kind))
                     .collect();
+                // The bot is not pulled away from people listening elsewhere: it moves
+                // only out of an empty channel, or one the caller is in.
+                let bot_channel = guild
+                    .voice_states
+                    .get(&bot_id)
+                    .and_then(|state| state.channel_id);
+                let busy = bot_channel.filter(|&bot_channel| {
+                    let mut listeners = guild.voice_states.values().filter(|state| {
+                        state.channel_id == Some(bot_channel) && state.user_id != bot_id
+                    });
+                    let caller_there = listeners.clone().any(|s| s.user_id == member.user.id);
+                    !caller_there
+                        && listeners.any(|state| {
+                            guild
+                                .members
+                                .get(&state.user_id)
+                                .is_none_or(|m| !m.user.bot)
+                        })
+                });
                 // the cache guard is dropped here
-                find_voice_channel(&channels, &typed)
+                (find_voice_channel(&channels, &typed), busy)
             };
 
             match found {
-                Some(channel) => channel,
-                None => {
+                (Some(channel), Some(bot)) if channel != bot => {
+                    turto_say(ctx, DifferentVoiceChannel { bot }).await?;
+                    return Ok(());
+                }
+                (Some(channel), _) => channel,
+                (None, _) => {
                     turto_say(ctx, VoiceChannelNotFound { channel: &typed }).await?;
                     return Ok(());
                 }
