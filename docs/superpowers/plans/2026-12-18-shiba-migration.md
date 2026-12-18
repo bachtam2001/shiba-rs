@@ -121,6 +121,18 @@
 - [ ] README in Vietnamese: create the bot, turn on Message Content Intent, invite it, fill in `.env` and `config.toml`, run it; the command list with old and new music names.
 - [ ] Run the checks and `cargo build --release`; commit `docs: describe Shiba`.
 
+### Task 8b: SQLite storage
+
+**Files:** Create `src/db/mod.rs`, `migrations/0001_init.sql`. Modify `Cargo.toml` (`sqlx` latest, features `runtime-tokio`, `sqlite`, `migrate`; no compile-time query macros, so no database is needed to build), `src/models/guild/mod.rs`, `src/bot.rs` (auto-save job), `src/cli.rs`, `Data` (`db: SqlitePool`), `.env.example` (`DATABASE_URL=`), `.gitignore` (`*.db`, `*.db-*`).
+
+**Interfaces:** `pub async fn open(url: &str) -> Result<SqlitePool, sqlx::Error>` (WAL, `foreign_keys=ON`, runs `sqlx::migrate!()`); `Guilds::load_db(&SqlitePool)`, `Guilds::save_db(&SqlitePool) -> Result<usize, sqlx::Error>` (one transaction, upsert per guild); `pub async fn import_json_once(&SqlitePool, path: &Path) -> Result<bool, ...>` (only when `guild_state` is empty and the file exists; renames it to `<name>.imported` after commit).
+
+Schema (`0001_init.sql`): `guild_state(guild_id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`; `collections(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE, UNIQUE(owner, name))`; `collection_songs(collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE, pos INTEGER NOT NULL, url TEXT NOT NULL, title TEXT, duration REAL, PRIMARY KEY(collection_id, pos))`; `plays(id INTEGER PRIMARY KEY, guild_id INTEGER NOT NULL, at INTEGER NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, requester INTEGER, secs INTEGER NOT NULL)` + index `(guild_id, at)`; `guess_points(guild_id INTEGER NOT NULL, user_id INTEGER NOT NULL, points INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(guild_id, user_id))`; `guess_genres(guild_id INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE, source TEXT NOT NULL, PRIMARY KEY(guild_id, name))`. Discord ids are stored as `i64` (bit-cast from `u64`).
+
+- [ ] Tests (in-memory `sqlite::memory:`): migrations apply; `save_db` then `load_db` round-trips a guild with a queue and settings; `import_json_once` imports a fixture `guilds.json`, renames it, and does nothing on the second call; an id above `i64::MAX` round-trips.
+- [ ] Startup: `DATABASE_URL` (env, else `sqlite://shiba.db?mode=rwc`) → `open` → `import_json_once(--data path)` → `load_db`. Auto-save every 60 s (`auto_save_interval` default becomes 60) and once on shutdown through `save_db`. JSON save is removed; `read_json`/`write_json` stay only for import.
+- [ ] Run the checks; commit `feat: store bot data in SQLite`.
+
 ### Task 9: Queue controls and play history
 
 **Files:** Create `src/commands/{back,skipto,move_item,replay,grab}.rs` (slash names `back`, `skipto`, `move`, `replay`, `grab`). Modify `src/models/guild/data.rs` (or where `GuildData` lives), `src/player/mod.rs`, `src/commands/mod.rs`, Vietnamese templates and help.
@@ -165,7 +177,7 @@
 
 ### Task 12b: Guess the song extras
 
-**Files:** Create `src/game/{source,hint,score}.rs`. Modify `src/commands/guess.rs`, `GuildConfig` (`guess_genres: BTreeMap<String, String>`, `#[serde(default)]`, saved in `guilds.json`).
+**Files:** Create `src/game/{source,hint,score}.rs`. Modify `src/commands/guess.rs`, `src/db/mod.rs` (genre queries on the `guess_genres` table from Task 8b).
 
 **Interfaces:** `pub enum Source { Playlist(String), Search(String) }`; `pub fn resolve_source(arg: &str, genres: &BTreeMap<String, String>) -> Source` (an http(s) link → Playlist; a saved genre name, case-insensitive → its stored value, which is a link or search text; anything else → `Search(arg)`, the auto-explore path); `pub fn hint(title: &str) -> String` (keep the first letter of each word and every non-letter, other letters → `_`); `pub fn points(elapsed_secs: f64) -> u32` (3 under 10 s, 2 under 20 s, else 1); artist bonus +1 when a later guess, or the same one, names the artist in the same round.
 
@@ -206,11 +218,11 @@
 
 ### Task 16: Saved playlists (Jockie group D)
 
-**Files:** Create `src/models/collections.rs`, `src/commands/collection.rs`. Modify `src/cli.rs` (load/save `collections.json`, `--collections` flag, auto-save with the guild data).
+**Files:** Create `src/models/collections.rs`, `src/commands/collection.rs`. Uses the `collections` and `collection_songs` tables from Task 8b; every change is written at once, in a transaction.
 
-**Interfaces:** `Collections` = `DashMap<UserId, BTreeMap<String, Vec<SavedSong>>>`, `SavedSong { url: String, title: Option<String>, duration: Option<f64> }`; names compared case-insensitively, 1–50 chars; limits 50 per user, 1000 songs each.
+**Interfaces:** async fns in `src/models/collections.rs` over `&SqlitePool`: `save(owner, name, &[SavedSong])` (replaces), `add(owner, name, SavedSong)`, `load(owner, name) -> Option<Vec<SavedSong>>`, `list(owner) -> Vec<(String, i64)>`, `delete`, `rename` (a UNIQUE clash → `NameTaken`); `SavedSong { url: String, title: Option<String>, duration: Option<f64> }`; names compared case-insensitively, 1–50 chars; limits 50 per user, 1000 songs each.
 
-- [ ] Tests: save/load round-trip through JSON; limits; rename onto an existing name fails; a missing file loads empty.
+- [ ] Tests on `sqlite::memory:`: save/load round-trip keeps song order; limits; rename onto an existing name fails; deleting a collection removes its songs.
 - [ ] Subcommands `save <name>`, `load <name> [@owner] [shuffle]`, `list [@owner]`, `show <name> [@owner]` (10 per page), `add <name>`, `delete <name>`, `rename <old> <new>`. Load appends with the loader as requester. Prefix alias `pl`.
 - [ ] Run the checks; commit `feat: saved playlists`.
 
@@ -224,10 +236,10 @@
 
 ### Task 18: Profiles and leaderboards (Jockie group H)
 
-**Files:** Create `src/models/stats.rs`, `src/commands/{profile,topsongs,leaderboard}.rs`. Modify `src/player/mod.rs` (log each song when it starts), `src/game/mod.rs` (record points), `src/cli.rs` (`stats.json`).
+**Files:** Create `src/models/stats.rs`, `src/commands/{profile,topsongs,leaderboard}.rs`. Modify `src/player/mod.rs` (log each song when it starts), `src/game/mod.rs` (record points), `src/db/mod.rs` (writes to `plays` and `guess_points`, Task 8b).
 
-**Interfaces:** `Stats { plays: DashMap<GuildId, VecDeque<Play>>, points: DashMap<GuildId, HashMap<UserId, u64>> }`, `Play { at: i64, url: String, title: String, requester: Option<UserId>, secs: u32 }`, newest 20 000 per guild; `top_songs(&[Play], since: i64, n) -> Vec<(String, usize)>`; `profile(&[Play], UserId) -> (requested: usize, listened_secs: u64, top: Vec<(String, usize)>)`.
+**Interfaces:** `log_play(&SqlitePool, GuildId, &Play)`, `Play { at: i64, url: String, title: String, requester: Option<UserId>, secs: u32 }`, all plays kept; `top_songs(&SqlitePool, GuildId, since: i64, n) -> Vec<(String, i64)>` (GROUP BY url, title of the newest play); `profile(&SqlitePool, GuildId, UserId) -> (requested: i64, listened_secs: i64, top: Vec<(String, i64)>)`; `add_points(&SqlitePool, GuildId, UserId, u32)`, `leaderboard(&SqlitePool, GuildId, n)`.
 
-- [ ] Tests for `top_songs` windows (week = 7 days, month = 30 days), `profile`, the 20 000 cap, JSON round-trip.
+- [ ] Tests for `top_songs` windows (week = 7 days, month = 30 days), `profile`, `leaderboard` order, all on `sqlite::memory:`.
 - [ ] `/profile [@user]`, `/topsongs [week|month|all]`, `/leaderboard` (guess points, top 10). Vietnamese text.
 - [ ] Run the checks; commit `feat: profiles and leaderboards`.
