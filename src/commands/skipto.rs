@@ -3,8 +3,16 @@ use crate::{
         AlreadyVoted, BotNotInVoiceChannel, DifferentVoiceChannel, InvalidRemove, NotPlaying, Skip,
         SkipVote,
     },
-    models::{alias::Context, error::CommandError, playing::PlayState},
-    player::{self, PlayContext, vote},
+    models::{
+        alias::Context,
+        error::CommandError,
+        guild::{
+            data::{GuildData, push_history},
+            repeat::RepeatMode,
+        },
+        playing::PlayState,
+    },
+    player::{AfterEnd, PlayContext, follow_stop, vote},
     turto_command,
     utils::{
         create_playing_embed,
@@ -123,49 +131,64 @@ pub async fn skipto(
 
     ctx.defer().await?;
 
-    // A live stream behind an empty queue is not a quiet channel to leave.
-    let live = skipped.is_live();
-
-    // The items before `position` are the ones being skipped over; the one at
-    // `position` is what plays next.
-    let next = {
+    // The items before `position` are the ones being skipped over; the one at `position` is
+    // what plays next. The length was read before the vote, so the queue may have shrunk
+    // since -- a `/clear` in the meantime -- and only what is there is drained.
+    let (outcome, dropped) = {
         let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
+        // Split into its own fields, so the queue and the history are one borrow each.
+        let GuildData {
+            playlist,
+            history,
+            config,
+            ..
+        } = &mut *guild_data;
+
         // The song cut off counts as played, so `/back` returns to it.
-        crate::models::guild::data::push_history(&mut guild_data.history, skipped);
+        push_history(history, skipped.clone());
 
-        let dropped = guild_data.playlist.drain(..position - 1).len();
-        tracing::info!(dropped, "dropped the songs before the position");
+        let repeat = match config.repeat {
+            RepeatMode::Queue => RepeatMode::Queue,
+            _ => RepeatMode::Off,
+        };
+        let limit = skip_over(playlist.len(), position);
+        let dropped = playlist.drain(..limit).len();
 
-        guild_data.playlist.pop_front()
+        (playlist.after_end(repeat, &skipped, history), dropped)
     };
+    tracing::info!(dropped, "dropped the songs before the position");
     crate::db::persist(ctx.data(), guild_id).await;
 
-    if let Some(next) = next {
-        tracing::info!(url = next.url(), "play the song at the position");
-
-        let metadata = player::play_track(PlayContext::try_from(ctx)?, call, next).await?;
-
-        ctx.send(CreateReply::default().embed(create_playing_embed(
-            ctx,
-            Some(PlayState::Skip),
-            &metadata,
-        )))
-        .await?;
-    } else {
-        let auto_leave = ctx
-            .data()
-            .guilds
-            .entry(guild_id)
-            .or_default()
-            .config
-            .auto_leave;
-        if auto_leave.leaves_on_empty_queue() {
-            // The same idle wait as a track that ended on its own: an empty queue leaves
-            // the channel after the idle time, not at once.
-            let play = PlayContext::try_from(ctx)?;
-            play.idle.schedule(&play, call, live).await;
+    let mut replaying = false;
+    let next = match outcome {
+        AfterEnd::Replay(_) => {
+            replaying = true;
+            Some(skipped.clone())
         }
-        turto_say(ctx, Skip { title: None }).await?;
+        AfterEnd::Next(next) => Some(next),
+        AfterEnd::Nothing => None,
+    };
+
+    // A repeated song is the same listening going on, so it is not remembered as played.
+    let mut play = PlayContext::try_from(ctx)?;
+    play.listening = !replaying;
+
+    // The same step an ending runs, so the entry of the song skipped to is taken out and
+    // the idle countdown is scheduled when nothing follows it.
+    match follow_stop(play, call, skipped.clone(), next).await? {
+        Some(metadata) => {
+            tracing::info!(url = metadata.url, "the song at the position plays");
+
+            ctx.send(CreateReply::default().embed(create_playing_embed(
+                ctx,
+                Some(PlayState::Skip),
+                &metadata,
+            )))
+            .await?;
+        }
+        None => {
+            turto_say(ctx, Skip { title: None }).await?;
+        }
     }
 
     Ok(())
@@ -189,4 +212,27 @@ fn listeners(ctx: Context<'_>, channel: ChannelId, bot_id: UserId) -> HashSet<Us
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// How many items of the queue are skipped over to reach `position`: the ones before it,
+/// clamped to what the queue holds. The length was read before the skip vote and the queue
+/// may have shrunk since, so an over-long range drops what is there instead of panicking.
+fn skip_over(len: usize, position: usize) -> usize {
+    len.min(position.saturating_sub(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::skip_over;
+
+    /// `/skipto 2` plays the second song of the queue and drops the one before it; a
+    /// position past the queue drops nothing extra when the queue shrank meanwhile.
+    #[test]
+    fn the_songs_before_the_position_are_dropped_but_never_more_than_there_are() {
+        assert_eq!(skip_over(3, 1), 0, "the song that plays is not dropped");
+        assert_eq!(skip_over(3, 2), 1);
+        assert_eq!(skip_over(3, 4), 3, "the whole queue is skipped over");
+        assert_eq!(skip_over(0, 1), 0, "an empty queue has nothing to drop");
+        assert_eq!(skip_over(0, 4), 0);
+    }
 }

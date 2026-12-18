@@ -31,7 +31,7 @@ use std::{
     sync::Arc,
 };
 use tokio::sync::{Mutex, RwLock};
-use tracing::{Instrument, error, instrument};
+use tracing::{error, instrument};
 
 pub mod autoplay;
 pub mod filters;
@@ -115,9 +115,12 @@ pub async fn play_from(
     } else {
         (0.0, start.filter(|at| *at > 0.0))
     };
-    tokio::spawn(
-        spawn_playback(ctx, call, input, ytdlfile, source_start, seek_after).in_current_span(),
-    );
+
+    // The wiring is awaited, so this returns only once the song is the one in `playing`:
+    // a caller that starts a clip and reads `playing` right after -- the guess game's
+    // seek -- finds the track that really plays and not the previous one, and two plays
+    // started in quick succession do not both find the map empty.
+    start_track(ctx, call, input, ytdlfile, source_start, seek_after).await;
 
     Ok(meta)
 }
@@ -137,7 +140,11 @@ fn log_play(ctx: &PlayContext, play: stats::Play) {
 /// Wire an opened `input` into songbird: stop whatever is playing, start the new
 /// track, register the end/error handlers, and record it as the guild's current
 /// track.
-async fn spawn_playback(
+///
+/// Both guards are taken in turn and never nested: the `Call` lock is released before
+/// the `playing` lock is taken, so no other server's command waits on this one while the
+/// track is started.
+async fn start_track(
     ctx: PlayContext,
     call: Arc<Mutex<Call>>,
     input: Input,
@@ -158,9 +165,13 @@ async fn spawn_playback(
     };
 
     // A plain stream ignores the start ffmpeg would take, so it is sought once playing.
-    if let Some(at) = seek_after {
-        // Fire and forget: a failed seek leaves the song playing from the top.
-        let _ = track_handle.seek(std::time::Duration::from_secs_f64(at));
+    // A failed seek leaves the song playing from the top.
+    if let Some(at) = seek_after
+        && let Err(error) = track_handle
+            .seek_async(std::time::Duration::from_secs_f64(at))
+            .await
+    {
+        tracing::warn!(error = ?error, "a started track was not sought to its start");
     }
 
     let track_end_handler = TrackEndHandler {
@@ -196,81 +207,128 @@ async fn spawn_playback(
 /// queued one, carry on from the YouTube mix when autoplay is on, or auto-leave an empty
 /// queue. Called by the `track_end` trigger, so the queue policy lives here rather than in
 /// the event handler. In that order: repeat beats autoplay, and autoplay beats auto-leave.
+///
+/// What follows is started by [`follow_stop`], the same step `/skip` and `/skipto` run, so
+/// a song that ends and a song that is skipped off leave the channel the same way.
 #[instrument(name = "advance", skip_all, fields(guild = %ctx.guild_id))]
 pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeDl) {
+    // A game of guess the song runs here: the clip a round plays is not a song that ends
+    // the queue, so its own end (a short song running past its clip) changes nothing.
+    if game_runs(&ctx.games, ctx.guild_id).await {
+        tracing::debug!("a game runs, so the end of a clip moves nothing");
+        return;
+    }
+
     // One guard does every change the ending makes to the queue and the history, and is
     // dropped before anything is awaited.
-    let (outcome, auto_leave, autoplay, recent) = {
+    let (outcome, changed) = {
         let mut guild_data = ctx.data.entry(ctx.guild_id).or_default();
 
         let outcome = guild_data.after_end(&current);
+        // Whether the row has to follow the memory is the question the pure
+        // [`queue_changed`] answers.
+        let changed = queue_changed(guild_data.config.repeat, &outcome);
+
+        (outcome, changed)
+    };
+
+    if changed {
+        crate::db::persist_pool(&ctx.db, &ctx.data, ctx.guild_id).await;
+    }
+
+    let mut replaying = false;
+    let next = match outcome {
+        // Repeating is not an ending: the same song plays again.
+        AfterEnd::Replay(_) => {
+            tracing::info!("repeating current track");
+            replaying = true;
+            Some(current.clone())
+        }
+        AfterEnd::Next(next) => {
+            tracing::info!(url = next.url(), "advancing to next track");
+            Some(next)
+        }
+        AfterEnd::Nothing => None,
+    };
+
+    // A repeated song is the same listening going on, so it is not remembered as played.
+    let mut play = ctx.clone();
+    play.listening = !replaying;
+
+    // The metadata of the song that follows is discarded: there is no reply to render on an
+    // autonomous advance.
+    if let Err(err) = follow_stop(play, call, current.clone(), next).await {
+        tracing::warn!(error = %err, "the song after the one that ended did not start");
+    }
+}
+
+/// Start whatever follows a song that stopped playing -- it ended on its own, was skipped,
+/// or was skipped to -- on the server's own settings.
+///
+/// The entry the stopped song left in `playing` goes first, so a skip of the last song is
+/// followed by the same idle countdown as a song that ended. It is taken out only while it
+/// is still that song's entry: a `/play` started while this ending was deciding has put a
+/// song of its own in, and that is what plays now, so nothing else starts.
+///
+/// In that order: the song the queue offers, then the YouTube mix under autoplay, then the
+/// auto-leave countdown. `Ok(None)` when nothing plays.
+#[instrument(name = "follow_stop", skip_all, fields(guild = %ctx.guild_id))]
+pub async fn follow_stop(
+    ctx: PlayContext,
+    call: Arc<Mutex<Call>>,
+    ended: YouTubeDl,
+    next: Option<YouTubeDl>,
+) -> Result<Option<Arc<YouTubeDlMetadata>>, YouTubeDlError> {
+    // Every guard here is taken, dropped, and taken again: `playing`, `data` and the
+    // autoplay mix are never held across one another.
+    let held = {
+        let playing = ctx.playing.read().await;
+        playing
+            .get(&ctx.guild_id)
+            .map(|playing| playing.ytdlfile.url().to_owned())
+    };
+
+    if !still_the_one(held.as_deref(), ended.url()) {
+        tracing::info!("another song started meanwhile, so this ending stops here");
+        return Ok(None);
+    }
+
+    // Nothing follows the song that stopped, so it is no longer playing. Its entry goes,
+    // or the idle countdown would find it still there and never leave.
+    drop_playing(&ctx, &ended).await;
+
+    if let Some(next) = next {
+        let started = play_track(ctx, call, next).await?;
+        return Ok(Some(started));
+    }
+
+    // The settings the empty queue is decided by are read under this guard, dropped before
+    // anything is awaited. The mix is compared against the songs played so far, whose ids
+    // come out of it with the guard.
+    let (auto_leave, autoplay, recent) = {
+        let guild_data = ctx.data.entry(ctx.guild_id).or_default();
         let auto_leave = guild_data.config.auto_leave;
         let autoplay = guild_data.config.autoplay;
-
-        // Autoplay compares a mix against what has been played. The ids are read under
-        // this guard, which is dropped before anything is awaited.
         let recent = if autoplay {
             autoplay::recent_ids(guild_data.history.iter())
         } else {
             HashSet::new()
         };
 
-        (outcome, auto_leave, autoplay, recent)
+        (auto_leave, autoplay, recent)
     };
 
-    // Only a real advance changes the queue; repeating leaves it as it was.
-    if !matches!(outcome, AfterEnd::Replay(_)) {
-        crate::db::persist_pool(&ctx.db, &ctx.data, ctx.guild_id).await;
-    }
-
-    // The returned metadata is discarded: there is no reply to render on an
-    // autonomous advance.
-    match outcome {
-        // Repeating is not an ending: the same song plays again, and it is not remembered
-        // as played.
-        AfterEnd::Replay(track) => {
-            tracing::info!("repeating current track");
-            if let Err(err) = play_track(ctx, call, track).await {
-                tracing::warn!(error = %err, "failed to repeat track");
-            }
-            return;
-        }
-        AfterEnd::Next(next) => {
-            tracing::info!(url = next.url(), "advancing to next track");
-            if let Err(err) = play_track(ctx, call, next).await {
-                tracing::warn!(error = %err, "failed to advance to next track");
-            }
-            return;
-        }
-        AfterEnd::Nothing => (),
-    }
-
     // An empty queue is not the end while autoplay is on: the next song comes from the mix
-    // of the one that ended. A mix that cannot be read, or one that has nothing left, falls
+    // of the one that stopped. A mix that cannot be read, or one that has nothing left, falls
     // through to the auto-leave decision instead.
     if autoplay {
-        match autoplay::next(&current, &recent).await {
+        match autoplay::next(&ended, &recent).await {
             Ok(Some(track)) => {
-                if let Err(err) = play_track(ctx.clone(), call.clone(), track).await {
-                    tracing::warn!(error = %err, "failed to play an autoplay track");
-                }
-                return;
+                let started = play_track(ctx.clone(), call.clone(), track).await?;
+                return Ok(Some(started));
             }
             Ok(None) => tracing::info!("autoplay has nothing left to play"),
             Err(err) => tracing::warn!(error = %err, "the autoplay mix could not be read"),
-        }
-    }
-
-    // Nothing follows the song that ended, so it is no longer playing. Its entry goes,
-    // or the idle countdown would find it still there and never leave. Only that song's
-    // entry: a `/play` in the meantime has put a new one in its place.
-    {
-        let mut playing = ctx.playing.write().await;
-        if playing
-            .get(&ctx.guild_id)
-            .is_some_and(|p| p.ytdlfile.url() == current.url())
-        {
-            playing.remove(&ctx.guild_id);
         }
     }
 
@@ -279,8 +337,45 @@ pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeD
         // as soon as a song starts. A live stream behind an empty queue is not a quiet
         // channel, so it stays; neither does a server with a game running.
         tracing::info!("queue empty; waiting out the idle time before leaving");
-        ctx.idle.schedule(&ctx, call, current.is_live()).await;
+        ctx.idle.schedule(&ctx, call, ended.is_live()).await;
     }
+
+    Ok(None)
+}
+
+/// Whether an ending moves the queue, so the server's row has to follow the memory.
+///
+/// Repeating a single song is not an ending: the queue and the history stay as they were.
+/// Anything else takes a song out of the queue -- and, when the whole queue repeats over an
+/// empty queue, puts the finished song back in it -- so the row follows the memory even
+/// when the outcome is a replay.
+fn queue_changed(mode: RepeatMode, outcome: &AfterEnd) -> bool {
+    !(mode == RepeatMode::Song && matches!(outcome, AfterEnd::Replay(_)))
+}
+
+/// Whether the entry `playing` holds is still the song that stopped, or nothing at all.
+///
+/// A `/play` while an autoplay extract was running has already put a song of its own in,
+/// so an ending that started before it must leave it alone rather than stop it.
+fn still_the_one(held: Option<&str>, stopped: &str) -> bool {
+    held.is_none_or(|url| url == stopped)
+}
+
+/// Take the playing entry of a stopped song out, and only it: an entry a later `/play`
+/// put in stays.
+async fn drop_playing(ctx: &PlayContext, stopped: &YouTubeDl) {
+    let mut playing = ctx.playing.write().await;
+    if playing
+        .get(&ctx.guild_id)
+        .is_some_and(|playing| playing.ytdlfile.url() == stopped.url())
+    {
+        playing.remove(&ctx.guild_id);
+    }
+}
+
+/// Whether a game of guess the song runs in this server, so its clips are not the queue.
+async fn game_runs(games: &Games, guild_id: GuildId) -> bool {
+    games.read().await.contains_key(&guild_id)
 }
 
 /// What a finished song leaves behind: a song to play, or nothing to play.
@@ -389,7 +484,7 @@ impl TryFrom<Context<'_>> for PlayContext {
 
 #[cfg(test)]
 mod tests {
-    use super::{AfterEnd, after_end};
+    use super::{AfterEnd, after_end, queue_changed, still_the_one};
     use crate::{models::guild::repeat::RepeatMode, ytdl::YouTubeDl};
     use std::collections::VecDeque;
 
@@ -490,5 +585,58 @@ mod tests {
             AfterEnd::Nothing => (),
             other => panic!("expected nothing left to play, got {other:?}"),
         }
+    }
+
+    /// An ending decides over the song that stopped: when `playing` holds another one -- a
+    /// `/play` during an autoplay extract -- the ending stops instead of stopping it, and
+    /// an empty entry means nothing plays yet, which the ending may decide over.
+    #[test]
+    fn an_ending_only_decides_over_its_own_song() {
+        let stopped = "https://youtu.be/now";
+
+        assert!(
+            still_the_one(Some(stopped), stopped),
+            "the song that stopped is still the one playing"
+        );
+        assert!(
+            still_the_one(None, stopped),
+            "nothing plays, so the ending decides over it"
+        );
+        assert!(
+            !still_the_one(Some("https://youtu.be/other"), stopped),
+            "a `/play` in the meantime is what plays now"
+        );
+    }
+
+    /// Repeating a single song leaves the queue alone, so the row need not be written; every
+    /// other ending moves the queue -- including the replay of a repeating queue over an
+    /// empty one, which puts the finished song back in it -- so the row follows it.
+    #[test]
+    fn the_row_follows_the_queue_only_when_an_ending_moved_it() {
+        let current = track("now");
+
+        let mut queue = VecDeque::<YouTubeDl>::new();
+        let mut history = VecDeque::new();
+        let replay = after_end(RepeatMode::Song, &mut queue, &current, &mut history);
+        assert!(
+            !queue_changed(RepeatMode::Song, &replay),
+            "a repeated song is not an ending, so nothing moved"
+        );
+
+        let mut queue = VecDeque::<YouTubeDl>::new();
+        let mut history = VecDeque::new();
+        let reappended = after_end(RepeatMode::Queue, &mut queue, &current, &mut history);
+        assert!(
+            queue_changed(RepeatMode::Queue, &reappended),
+            "the finished song went back into the queue, so the queue moved"
+        );
+
+        let mut queue = VecDeque::from([track("next")]);
+        let mut history = VecDeque::new();
+        let advanced = after_end(RepeatMode::Off, &mut queue, &current, &mut history);
+        assert!(
+            queue_changed(RepeatMode::Off, &advanced),
+            "the next song left the queue"
+        );
     }
 }

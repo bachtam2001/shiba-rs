@@ -2,8 +2,13 @@ use crate::{
     message::TurtoMessageKind::{
         AlreadyVoted, BotNotInVoiceChannel, DifferentVoiceChannel, NotPlaying, Skip, SkipVote,
     },
-    models::{alias::Context, error::CommandError, playing::PlayState},
-    player::{self, PlayContext, vote},
+    models::{
+        alias::Context,
+        error::CommandError,
+        guild::{data::GuildData, repeat::RepeatMode},
+        playing::PlayState,
+    },
+    player::{AfterEnd, PlayContext, follow_stop, vote},
     turto_command,
     utils::{
         create_playing_embed,
@@ -103,38 +108,55 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
 
     ctx.defer().await?;
 
-    // A live stream behind an empty queue is not a quiet channel to leave.
-    let live = skipped.is_live();
+    // The queue decision a song that ended on its own makes, so skipping the last song is
+    // followed by autoplay and the idle countdown just like an ending is: the skipped song
+    // counts as played for `/back`, and the next one plays. Skipping is not repeating a
+    // song, so a single-song repeat still moves on to the queue -- only a repeating queue
+    // puts the song back when nothing else is left.
+    let outcome = {
+        let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
+        // Split into its own fields, so the queue and the history are one borrow each.
+        let GuildData {
+            playlist,
+            history,
+            config,
+            ..
+        } = &mut *guild_data;
 
-    let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
-    // A skipped song counts as played, so `/back` right after a skip returns to it.
-    crate::models::guild::data::push_history(&mut guild_data.history, skipped);
-    let next = guild_data.playlist.pop_front();
-    drop(guild_data);
+        let repeat = match config.repeat {
+            RepeatMode::Queue => RepeatMode::Queue,
+            _ => RepeatMode::Off,
+        };
+        playlist.after_end(repeat, &skipped, history)
+    };
     crate::db::persist(ctx.data(), guild_id).await;
 
-    if let Some(next) = next {
-        tracing::info!(next = next.url(), "play next");
-
-        let metadata = player::play_track(PlayContext::try_from(ctx)?, call, next).await?;
-
-        let resp = create_playing_embed(ctx, Some(PlayState::Skip), &metadata);
-        ctx.send(CreateReply::default().embed(resp)).await?;
-    } else {
-        let auto_leave = ctx
-            .data()
-            .guilds
-            .entry(guild_id)
-            .or_default()
-            .config
-            .auto_leave;
-        if auto_leave.leaves_on_empty_queue() {
-            // The same idle wait as a track that ended on its own: an empty queue leaves
-            // the channel after the idle time, not at once.
-            let play = PlayContext::try_from(ctx)?;
-            play.idle.schedule(&play, call, live).await;
+    let mut replaying = false;
+    let next = match outcome {
+        AfterEnd::Replay(_) => {
+            replaying = true;
+            Some(skipped.clone())
         }
-        turto_say(ctx, Skip { title: None }).await?;
+        AfterEnd::Next(next) => Some(next),
+        AfterEnd::Nothing => None,
+    };
+
+    // A repeated song is the same listening going on, so it is not remembered as played.
+    let mut play = PlayContext::try_from(ctx)?;
+    play.listening = !replaying;
+
+    // The same step an ending runs, so the entry of the skipped song goes and the idle
+    // countdown is scheduled when nothing follows it.
+    match follow_stop(play, call, skipped.clone(), next).await? {
+        Some(metadata) => {
+            tracing::info!("a song plays on after the skip");
+
+            let resp = create_playing_embed(ctx, Some(PlayState::Skip), &metadata);
+            ctx.send(CreateReply::default().embed(resp)).await?;
+        }
+        None => {
+            turto_say(ctx, Skip { title: None }).await?;
+        }
     }
 
     Ok(())
