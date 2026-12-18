@@ -56,7 +56,7 @@ pub async fn play(
         // If no url provided, check if there is a paused track or there is any song in
         // the playlist. Clone out and release the guard before awaiting: `playing` is
         // one map shared by every guild, and holding it read-locked across a Discord
-        // round-trip blocks the write `player::spawn_playback` needs to start a track
+        // round-trip blocks the write `player::play_track` needs to start a track
         // anywhere.
         let current = data
             .playing

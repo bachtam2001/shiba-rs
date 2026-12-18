@@ -58,7 +58,7 @@ pub async fn back(ctx: Context<'_>) -> Result<(), CommandError> {
 
     // Clone out and release the guard before awaiting: `playing` is one map shared by
     // every guild, and a read lock held across a Discord round-trip blocks the write
-    // `player::spawn_playback` needs to start a track anywhere.
+    // `player::play_track` needs to start a track anywhere.
     let current = ctx
         .data()
         .playing

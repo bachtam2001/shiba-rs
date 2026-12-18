@@ -48,7 +48,7 @@ pub async fn lyrics(
 
     // Clone out and release the guard before awaiting: `playing` is one map shared by
     // every guild, and holding it read-locked across the lookup blocks the write
-    // `player::spawn_playback` needs to start a track anywhere.
+    // `player::play_track` needs to start a track anywhere.
     let current = ctx
         .data()
         .playing

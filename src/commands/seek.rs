@@ -63,7 +63,7 @@ pub async fn seek(
 
     // Clone out and release the guard before awaiting: `playing` is one map shared
     // by every guild, and a seek round-trip held under its read lock blocks the
-    // write `player::spawn_playback` needs to start a track anywhere.
+    // write `player::play_track` needs to start a track anywhere.
     let current = ctx
         .data()
         .playing
