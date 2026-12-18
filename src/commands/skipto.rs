@@ -82,20 +82,21 @@ pub async fn skipto(
 
     // Skipping to another song is skipping this one, so the same vote decides it -- and
     // the songs before `position` are dropped only once the vote goes through.
-    let Some(play_state) = ctx
-        .data()
-        .playing
-        .write()
-        .await
-        .get_mut(&guild_id)
-        .map(|playing| {
-            vote::cast(
-                &mut playing.skip_votes,
-                user_id,
-                playing.ytdlfile.requester(),
-                &listeners(ctx, bot_channel, bot_id),
-            )
-        })
+    let Some((play_state, skipped)) =
+        ctx.data()
+            .playing
+            .write()
+            .await
+            .get_mut(&guild_id)
+            .map(|playing| {
+                let vote = vote::cast(
+                    &mut playing.skip_votes,
+                    user_id,
+                    playing.ytdlfile.requester(),
+                    &listeners(ctx, bot_channel, bot_id),
+                );
+                (vote, playing.ytdlfile.clone())
+            })
     else {
         turto_say(ctx, NotPlaying).await?;
         return Ok(());
@@ -126,6 +127,8 @@ pub async fn skipto(
     // `position` is what plays next.
     let next = {
         let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
+        // The song cut off counts as played, so `/back` returns to it.
+        crate::models::guild::data::push_history(&mut guild_data.history, skipped);
 
         let dropped = guild_data.playlist.drain(..position - 1).len();
         tracing::info!(dropped, "dropped the songs before the position");

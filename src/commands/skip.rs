@@ -60,20 +60,21 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
 
     // The votes belong to the song that is playing, so they are read off the playing
     // entry -- and are gone with it when the next song starts.
-    let Some(play_state) = ctx
-        .data()
-        .playing
-        .write()
-        .await
-        .get_mut(&guild_id)
-        .map(|playing| {
-            vote::cast(
-                &mut playing.skip_votes,
-                user_id,
-                playing.ytdlfile.requester(),
-                &listeners(ctx, bot_channel, bot_id),
-            )
-        })
+    let Some((play_state, skipped)) =
+        ctx.data()
+            .playing
+            .write()
+            .await
+            .get_mut(&guild_id)
+            .map(|playing| {
+                let vote = vote::cast(
+                    &mut playing.skip_votes,
+                    user_id,
+                    playing.ytdlfile.requester(),
+                    &listeners(ctx, bot_channel, bot_id),
+                );
+                (vote, playing.ytdlfile.clone())
+            })
     else {
         turto_say(ctx, NotPlaying).await?;
         return Ok(());
@@ -103,6 +104,8 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
     ctx.defer().await?;
 
     let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
+    // A skipped song counts as played, so `/back` right after a skip returns to it.
+    crate::models::guild::data::push_history(&mut guild_data.history, skipped);
     let next = guild_data.playlist.pop_front();
     drop(guild_data);
     crate::db::persist(ctx.data(), guild_id).await;
