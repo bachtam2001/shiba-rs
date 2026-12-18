@@ -120,6 +120,15 @@ pub enum TurtoMessageKind<'a> {
     NoHistory,
     /// `/grab` could not send anything, because the caller's DMs are closed.
     GrabDmClosed,
+    /// `/lyrics` found nothing for the song asked for. The argument is what the caller
+    /// typed, so the reply must not let it ping anyone.
+    LyricsNotFound {
+        query: &'a str,
+    },
+    /// `/lyrics` on a live source, which has no recorded words.
+    LiveLyrics,
+    /// The lyrics ran past the embeds that were posted, so the rest was left out.
+    LyricsCut,
 }
 
 impl Display for TurtoMessage<'_> {
@@ -232,6 +241,9 @@ impl Display for TurtoMessage<'_> {
             InvalidMoveRange { from, to, length } => render!(InvalidMoveRange, from, to, length),
             NoHistory => render!(NoHistory),
             GrabDmClosed => render!(GrabDmClosed),
+            LyricsNotFound { query } => render!(LyricsNotFound, ("query", query)),
+            LiveLyrics => render!(LiveLyrics),
+            LyricsCut => render!(LyricsCut),
         }
     }
 }

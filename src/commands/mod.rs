@@ -12,6 +12,7 @@ mod help;
 mod insert;
 mod join;
 mod leave;
+mod lyrics;
 mod move_item;
 mod pause;
 mod play;

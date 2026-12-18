@@ -50,6 +50,9 @@ pub enum TemplateName {
     InvalidMoveRange,
     NoHistory,
     GrabDmClosed,
+    LyricsNotFound,
+    LiveLyrics,
+    LyricsCut,
 }
 
 impl TemplateName {
@@ -118,6 +121,11 @@ impl TemplateName {
             GrabDmClosed => {
                 Template::parse("Direct messages are closed, so the link could not be sent.")
             }
+            LyricsNotFound => Template::parse("No lyrics were found for `{query}`."),
+            LiveLyrics => Template::parse("This is a live stream, so it has no lyrics."),
+            LyricsCut => Template::parse(
+                "The lyrics are longer than three messages, so only the first part is shown.",
+            ),
         }
     }
 }

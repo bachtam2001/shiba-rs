@@ -19,6 +19,7 @@ use tokio::sync::Mutex;
 
 pub mod guild;
 pub mod json;
+pub mod lyrics;
 pub mod misc;
 pub mod queue;
 

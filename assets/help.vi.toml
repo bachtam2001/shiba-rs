@@ -70,6 +70,14 @@ description = "Kêu Shiba vào voice channel bạn đang ở. Nếu Shiba đang 
 short_description = "Cho Shiba rời voice channel hiện tại."
 description = "Cho Shiba rời voice channel hiện tại. Bạn phải đang ở cùng voice channel với Shiba."
 
+[default.lyrics]
+short_description = "Xem lời bài hát của bài đang phát, hoặc của một bài bạn nhập."
+description = """Xem lời bài hát, lấy từ lrclib. Không nhập `song` thì lời của bài đang được phát được tìm. Tên bài được dọn trước khi tìm: mấy phần trong ngoặc, phần `ft.` và tên channel đứng trước dấu `|` đều bị bỏ.
+
+Lời được chia thành mấy tin nhắn, mỗi tin tối đa 4096 ký tự và nhiều nhất là ba tin; lời dài hơn thì phần sau bị bỏ. Bài đang phát trực tiếp thì không có lời."""
+[default.lyrics.parameters]
+song = "Tùy chọn, tên bài hát muốn xem lời"
+
 [default.move]
 short_description = "Chuyển bài trong hàng đợi sang vị trí khác."
 description = "Chuyển bài đang ở vị trí `from` trong hàng đợi sang vị trí `to`, đếm từ 1. Cả hai vị trí phải nằm trong hàng đợi; mấy bài ở giữa tự dịch sang chỗ trống."
