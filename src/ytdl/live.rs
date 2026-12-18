@@ -472,14 +472,22 @@ impl MediaSource for PcmSource {
 
 impl Drop for PcmSource {
     /// No orphan process: the stream dying -- skipped, stopped, left, replaced -- takes
-    /// ffmpeg with it.
+    /// ffmpeg with it. The child is waited for after the kill, so it is reaped and not left
+    /// as a zombie that keeps its pipes and its share of the process table.
     fn drop(&mut self) {
         self.alive.store(false, Ordering::Relaxed);
 
         if let Some(child) = self.child.as_mut() {
-            let _ = child.kill();
+            reap(child);
         }
     }
+}
+
+/// Kill the process behind a stream and wait for it, so the kill is not left in the process
+/// table as a zombie.
+fn reap(child: &mut std::process::Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn header() -> [u8; 16] {
@@ -689,6 +697,60 @@ mod tests {
             48_000
         );
         assert_eq!(u32::from_le_bytes(header[12..16].try_into().unwrap()), 2);
+    }
+
+    /// A short-lived process, so the kill of a stream has something to reap: `sleep` on
+    /// Unix, `ping` on Windows, both outliving the drop that follows.
+    fn lingering_child() -> std::process::Child {
+        let mut command = if cfg!(windows) {
+            std::process::Command::new("cmd")
+        } else {
+            std::process::Command::new("sleep")
+        };
+
+        if cfg!(windows) {
+            command.args(["/C", "ping -n 4 127.0.0.1 > nul"]);
+        } else {
+            command.arg("4");
+        }
+
+        command
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("a short-lived process starts")
+    }
+
+    /// Whether the process is still in the process table as a zombie: killed and not waited
+    /// for, it is; reaped, its entry is gone.
+    #[cfg(unix)]
+    fn is_zombie(pid: u32) -> bool {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            // No entry at all: the process was reaped.
+            return false;
+        };
+
+        stat.rsplit(')')
+            .next()
+            .is_some_and(|after| after.trim_start().starts_with('Z'))
+    }
+
+    /// Dropping the stream takes its ffmpeg with it and reaps it: a killed child that is
+    /// never waited for stays a zombie, holding its pipes and its slot in the process table
+    /// until the whole bot exits.
+    #[test]
+    fn dropping_the_stream_reaps_the_process_behind_it() {
+        let child = lingering_child();
+        let pid = child.id();
+
+        drop(PcmSource::new(child));
+
+        #[cfg(unix)]
+        assert!(
+            !is_zombie(pid),
+            "the process {pid} is left behind as a zombie"
+        );
+        #[cfg(not(unix))]
+        let _ = pid;
     }
 
     /// s16 samples are widened to f32, and a read that stops inside a frame keeps its

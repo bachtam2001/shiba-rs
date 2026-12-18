@@ -156,15 +156,26 @@ export TURTO_LOG=debug
 
 ### Chạy với Docker
 
-`Dockerfile` có sẵn trong repository:
+`Dockerfile` và `docker-compose.yml` có sẵn trong repository. Image có `ffmpeg`, nên mấy hiệu ứng
+âm thanh của `/filter` chạy được.
 
 ```shell
 docker build -t shiba .
 docker run --env-file .env \
   -v "$(pwd)/config.toml:/app/config.toml" \
-  -v "$(pwd)/shiba.db:/app/shiba.db" \
+  -v "$(pwd)/data:/app/data" \
+  -e DATABASE_URL="sqlite:///app/data/shiba.db?mode=rwc" \
   shiba
 ```
+
+Hoặc dùng compose, vốn tự đọc `.env` và mount thư mục `./data`:
+
+```shell
+docker compose up --build
+```
+
+`DATABASE_URL` trỏ vào `shiba.db` bên trong thư mục `./data` được mount vào container, chứ không
+mount riêng một file: SQLite WAL cần `-wal` và `-shm` nằm cạnh `shiba.db`, nên cả thư mục mới đủ.
 
 ## Lệnh
 

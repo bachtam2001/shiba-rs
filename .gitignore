@@ -23,6 +23,8 @@ guilds.json
 *.log
 *.db
 *.db-*
+# The data directory docker-compose mounts
+/data/
 
 /bun/
 /uv/

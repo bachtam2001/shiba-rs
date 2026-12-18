@@ -9,7 +9,11 @@ use crate::{
     shiba,
 };
 use poise::{Framework, FrameworkOptions};
-use serenity::{Client, all::ClientBuilder, prelude::GatewayIntents};
+use serenity::{
+    Client,
+    all::{ClientBuilder, CreateAllowedMentions},
+    prelude::GatewayIntents,
+};
 use songbird::SerenityInit;
 use sqlx::sqlite::SqlitePool;
 use std::sync::Arc;
@@ -33,6 +37,9 @@ impl Turto {
             command_check: Some(command_check),
             on_error,
             pre_command,
+            // Every reply is safe to send: no `@everyone`, no role and no user ping unless a
+            // reply asks for its own (the winner of `>roll`).
+            allowed_mentions: Some(reply_mentions()),
             prefix_options: poise::PrefixFrameworkOptions {
                 prefix: Some(data.config.shiba.prefix.clone()),
                 case_insensitive_commands: true,
@@ -86,5 +93,41 @@ impl Turto {
             Ok(servers) => info!(servers, "data saved"),
             Err(err) => error!(error = ?err, "failed to save data"),
         }
+    }
+}
+
+/// The mentions every reply is allowed to carry: none.
+///
+/// Shiba's replies carry what players typed -- a name, a search, a guess -- so a reply that
+/// let `@everyone` or a role through would let a player ping the whole server from inside a
+/// sentence. A reply that means to ping somebody, like the winner of `>roll`, sets its own.
+pub fn reply_mentions() -> CreateAllowedMentions {
+    CreateAllowedMentions::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reply_mentions;
+
+    /// The framework default pings nobody: no `@everyone`, no role, no user.
+    #[test]
+    fn the_default_reply_pings_nobody() {
+        let body = serde_json::to_value(reply_mentions()).expect("the mentions are JSON");
+
+        assert_eq!(
+            body["parse"].as_array().map(Vec::len),
+            Some(0),
+            "nothing in a message is parsed as a mention"
+        );
+        assert_eq!(
+            body["users"].as_array().map(Vec::len),
+            Some(0),
+            "no user is named"
+        );
+        assert_eq!(
+            body["roles"].as_array().map(Vec::len),
+            Some(0),
+            "no role is named"
+        );
     }
 }

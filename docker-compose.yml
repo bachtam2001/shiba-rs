@@ -1,11 +1,14 @@
 services:
   bot:
     build: .
+    # Every variable the bot reads: the token, the prefix, the log channel, the keys.
+    env_file: .env
     environment:
-      - DISCORD_TOKEN=${DISCORD_TOKEN}
+      # The database inside the mounted directory, so its WAL files land beside it.
+      - DATABASE_URL=sqlite:///app/data/shiba.db?mode=rwc
     volumes:
       - ./config.example.toml:/app/config.toml
       - ./help.example.toml:/app/help.toml
       - ./templates.example.toml:/app/templates.toml
-      # The SQLite file, so the queues and settings outlive the container
-      - ./shiba.db:/app/shiba.db
+      # The data directory, so the queues and settings outlive the container
+      - ./data:/app/data

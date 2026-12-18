@@ -13,9 +13,15 @@ RUN cargo build --release
 FROM alpine:latest
 WORKDIR /app
 
-RUN apk add --no-cache ca-certificates libstdc++ libgcc
+# ffmpeg carries the audio effects and the raw PCM a filter chain hands over, so the image
+# needs it for `/filter` and for every restart through the chain.
+RUN apk add --no-cache ca-certificates libstdc++ libgcc ffmpeg
 
 # copy bot binary
 COPY --from=builder /build/target/release/shiba .
+
+# The database lives here, with its `-wal` and `-shm` beside it, so the mount is a directory
+# and not a single file.
+VOLUME /app/data
 
 ENTRYPOINT ["/app/shiba"]

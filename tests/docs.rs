@@ -125,3 +125,56 @@ fn the_readme_covers_setup_and_the_old_music_names() {
         );
     }
 }
+
+/// The instructions do not hardcode the prefix: a server whose prefix is `!` must not be told
+/// `>loop`.
+#[test]
+fn the_help_files_name_no_command_with_a_hardcoded_prefix() {
+    for file in ["assets/help.vi.toml", "help.example.toml"] {
+        let text = read(file);
+
+        assert!(
+            !text.contains("`>"),
+            "{file} names a command with Shiba's own default prefix in it"
+        );
+    }
+}
+
+/// The container carries `ffmpeg`, and the database is a directory that is mounted, so its
+/// WAL files land beside it instead of a single file bind mount.
+#[test]
+fn the_container_carries_ffmpeg_and_mounts_a_data_directory() {
+    let dockerfile = read("Dockerfile");
+    assert!(
+        dockerfile.contains("ffmpeg"),
+        "the runtime image must carry ffmpeg, for /filter"
+    );
+
+    let compose = read("docker-compose.yml");
+    assert!(
+        compose.contains("env_file"),
+        "the compose file must read every variable from .env"
+    );
+    assert!(
+        compose.contains("./data:/app/data"),
+        "the compose file must mount a data directory"
+    );
+    assert!(
+        compose.contains("/app/data/shiba.db"),
+        "the database must live inside the mounted directory"
+    );
+    assert!(
+        !compose.contains("./shiba.db:/app/shiba.db"),
+        "a single-file mount leaves the WAL files behind"
+    );
+
+    let readme = read("README.md");
+    assert!(
+        readme.contains("./data:/app/data") || readme.contains("/data:/app/data"),
+        "the README must mount a data directory"
+    );
+    assert!(
+        readme.contains("docker compose"),
+        "the README must show the compose way to run it"
+    );
+}

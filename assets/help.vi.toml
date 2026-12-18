@@ -173,7 +173,7 @@ description = "Đảo ngược thứ tự hàng đợi, nên bài đang ở cu�
 [default.repeat]
 short_description = "Chọn chế độ lặp lại: bài, cả hàng đợi, hay tắt."
 description = """Chọn chế độ lặp lại: `song` là phát lại đúng bài đang phát, `queue` là mỗi bài vừa phát xong được xếp lại cuối hàng đợi nên hàng đợi không bao giờ hết, và `off` là hết bài thì dừng.
-Không nhập gì thì đảo ngược trạng thái hiện tại của server, giống `>loop` ngày trước: `song` thành `off` và ngược lại."""
+Không nhập gì thì đảo ngược trạng thái hiện tại của server, giống `/loop` ngày trước: `song` thành `off` và ngược lại."""
 [default.repeat.parameters]
 mode = "`off`, `song` hay `queue`; không nhập gì thì đảo ngược trạng thái đang có"
 
