@@ -112,6 +112,16 @@ impl Playlist {
         swapped
     }
 
+    /// Run [`queue_ops::reverse`] over the queue, priming the song that ends up at the
+    /// front.
+    pub fn reverse(&mut self) {
+        let mut list = take(&mut self.0);
+        queue_ops::reverse(&mut list);
+        self.0 = list;
+
+        self.prefetch_front();
+    }
+
     /// Run [`after_end`](crate::player::after_end) over the queue, priming whatever
     /// lands at the front.
     pub fn after_end(

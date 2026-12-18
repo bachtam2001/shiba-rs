@@ -66,6 +66,12 @@ pub fn swap(queue: &mut VecDeque<YouTubeDl>, from: usize, to: usize) -> bool {
     true
 }
 
+/// Turn the queue around: the last song becomes the first, and the first the last.
+pub fn reverse(queue: &mut VecDeque<YouTubeDl>) {
+    // `make_contiguous` gives the deque's own buffer, which is what has a `reverse`.
+    queue.make_contiguous().reverse();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,5 +276,48 @@ mod tests {
         );
 
         assert!(!swap(&mut VecDeque::<YouTubeDl>::new(), 1, 1));
+    }
+
+    /// `/reverse` turns the queue around, so the song that was last is the one that plays
+    /// next.
+    #[test]
+    fn reversing_turns_the_queue_around() {
+        let mut queue = VecDeque::from([track("a"), track("b"), track("c")]);
+
+        reverse(&mut queue);
+
+        assert_eq!(
+            urls(&queue),
+            vec![
+                "https://youtu.be/c",
+                "https://youtu.be/b",
+                "https://youtu.be/a"
+            ],
+            "the order is the other way round"
+        );
+
+        // Turning it around twice puts the queue back as it was.
+        reverse(&mut queue);
+
+        assert_eq!(
+            urls(&queue),
+            vec![
+                "https://youtu.be/a",
+                "https://youtu.be/b",
+                "https://youtu.be/c"
+            ]
+        );
+    }
+
+    /// A queue of no songs, or of one, has no order to turn around.
+    #[test]
+    fn reversing_a_queue_of_none_or_one_leaves_it_alone() {
+        let mut empty = VecDeque::<YouTubeDl>::new();
+        reverse(&mut empty);
+        assert!(empty.is_empty());
+
+        let mut one = VecDeque::from([track("only")]);
+        reverse(&mut one);
+        assert_eq!(urls(&one), vec!["https://youtu.be/only"]);
     }
 }

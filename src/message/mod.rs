@@ -150,6 +150,8 @@ pub enum TurtoMessageKind<'a> {
         from: usize,
         to: usize,
     },
+    /// `/reverse` turned the queue around.
+    Reversed,
 }
 
 impl Display for TurtoMessage<'_> {
@@ -272,6 +274,7 @@ impl Display for TurtoMessage<'_> {
             NextUp { title } => render!(NextUp, title),
             NothingToRemove => render!(NothingToRemove),
             SwapSuccess { from, to } => render!(SwapSuccess, from, to),
+            Reversed => render!(Reversed),
         }
     }
 }

@@ -77,3 +77,4 @@ lyrics_cut = "Lời bài hát dài quá nên chỉ gửi ba phần đầu thôi.
 next_up = "Tiếp theo: {title}"
 nothing_to_remove = "Hàng đợi không có bài nào để xoá cả."
 swap_success = "Đã đổi vị trí {from} và {to} trong hàng đợi."
+reversed = "🔃 Đã đảo ngược hàng đợi."

@@ -30,6 +30,7 @@ mod removelast;
 mod removeuser;
 mod repeat;
 mod replay;
+mod reverse;
 mod seek;
 mod shuffle;
 mod skip;

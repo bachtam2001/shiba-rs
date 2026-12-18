@@ -196,12 +196,47 @@ Vài chỗ tên đổi nghĩa, để ý một chút:
   nhiều nhất 3 phiếu.
 - `/insert` và `/queue` cũng nhận cả link lẫn tên bài hát, Shiba tự tìm tên đó.
 
-Mấy lệnh nhạc chỉ có ở bot mới: `/insert`, `/queue`, `/seek`, `/clear`, `/autoleave`, `/ban`, `/unban`,
-`/about`, `/help`.
+### Lệnh nhạc của riêng bot này
 
-Mấy lệnh điều khiển hàng đợi của bot mới: `/back` (phát lại bài vừa phát), `/skipto <vị trí>`, `/move <từ> <đến>`,
-`/replay` (nghe lại từ đầu), `/grab` (gửi bài đang phát vào tin nhắn riêng của bạn), `/autoplay [on|off]` (hàng đợi
-hết thì phát tiếp từ bản mix YouTube của bài vừa nghe, không nhập thì đổi trạng thái hiện tại).
+Mấy lệnh này chỉ có ở bot mới. Mọi lệnh nhạc vẫn gõ được với prefix `>`, nên cột **Alias** là những tên ngắn để
+gõ như vậy (ví dụ `>fw`, `>undo`).
+
+| Lệnh | Alias | Để làm gì |
+|---|---|---|
+| `/insert <bài>` | | Thêm bài vào **đầu** hàng đợi |
+| `/queue <bài>` | | Thêm bài vào cuối hàng đợi |
+| `/seek <giây>` | | Tua tới một thời điểm trong bài đang phát |
+| `/clear` | | Xoá sạch hàng đợi |
+| `/autoleave` | `247` | `/autoleave off` (`>247`) thì ở lại phát 24/7, không tự rời khi hàng đợi hết |
+| `/ban`, `/unban`, `/about`, `/help` | | Ban, bỏ ban, thông tin bot và cách dùng từng lệnh |
+| `/back` | | Phát lại bài đã phát ngay trước bài này |
+| `/history [trang]` | | Xem mấy bài server đã phát trong lần này, bài vừa phát nằm ở đầu |
+| `/nextup` | `next` | Xem bài sẽ được phát sau bài này |
+| `/skipto <vị trí>` | | Phát bài ở vị trí đó, bỏ mấy bài trước nó, đi qua vote skip như `/skip` |
+| `/move <từ> <đến>` | | Chuyển bài trong hàng đợi sang vị trí khác |
+| `/swap <a> <b>` | | Đổi chỗ hai bài trong hàng đợi |
+| `/reverse` | | Đảo ngược thứ tự hàng đợi, bài đang phát thì giữ nguyên |
+| `/replay` | | Nghe lại bài đang phát từ đầu |
+| `/grab` | | Gửi tên và link bài đang phát vào tin nhắn riêng của bạn |
+| `/forward [giây]` | `fw` | Tua tới trước trong bài đang phát, mặc định 10 giây |
+| `/backward [giây]` | `bw` | Tua ngược lại trong bài đang phát, mặc định 10 giây |
+| `/removelast` | `undo` | Xoá bài cuối cùng trong hàng đợi |
+| `/removedupes` | `rmdupes` | Xoá mấy bài có cùng một link, giữ lại bài đầu tiên |
+| `/removeuser @người` | `rmuser` | Xoá hết bài một người đã kêu |
+| `/removeabsent` | `rmabsent` | Xoá bài của mấy người không còn ở voice channel |
+| `/autoplay [on|off]` | | Hàng đợi hết thì phát tiếp từ bản mix YouTube của bài vừa nghe; không nhập gì thì đổi trạng thái hiện tại |
+| `/lyrics [tên bài]` | | Lời bài đang phát, hoặc của một bài bạn nêu tên |
+
+Đoán bài hát thì có mấy cách gọi; các tên trong cột **Alias** là lệnh prefix, vì game này vốn của bot Python cũ:
+
+| Lệnh | Alias | Để làm gì |
+|---|---|---|
+| `/guess start [số lượt] [playlist|thể loại|chữ]` | `>guess`, `>gts` | Bắt đầu một game, mặc định 10 lượt, số lượt từ 1 tới 30 |
+| `/guess stop` | `>guess stop`, `>stopguess` | Kết thúc game và công bố điểm |
+| `/guess genre add <tên> <link|chữ>` | | Lưu một thể loại cho server (cần admin) |
+| `/guess genre remove <tên>` | | Xoá một thể loại của server (cần admin) |
+| `/guess genre list` | | Xem mấy thể loại của server |
+| `/gskip` | | Vote kết thúc lượt đang đoán, cần một nửa số người đang chơi |
 
 `/help <tên lệnh>` chọn tên lệnh bằng autocomplete, nên lệnh nào cũng tra được.
 

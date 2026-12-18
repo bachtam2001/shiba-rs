@@ -166,6 +166,10 @@ description = "Xoá hết bài trong hàng đợi do `user` kêu. Bài không ai
 [default.removeuser.parameters]
 user = "Người có mấy bài bị xoá khỏi hàng đợi"
 
+[default.reverse]
+short_description = "Đảo ngược thứ tự hàng đợi."
+description = "Đảo ngược thứ tự hàng đợi, nên bài đang ở cuối sẽ được phát kế tiếp. Bài đang phát thì giữ nguyên."
+
 [default.repeat]
 short_description = "Chọn chế độ lặp lại: bài, cả hàng đợi, hay tắt."
 description = """Chọn chế độ lặp lại: `song` là phát lại đúng bài đang phát, `queue` là mỗi bài vừa phát xong được xếp lại cuối hàng đợi nên hàng đợi không bao giờ hết, và `off` là hết bài thì dừng.
