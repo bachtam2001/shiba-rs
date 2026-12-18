@@ -315,10 +315,13 @@ pub(super) fn piped_args(chain: &str, start: f64) -> Vec<String> {
         "-hide_banner".to_owned(),
         "-loglevel".to_owned(),
         "error".to_owned(),
-        "-i".to_owned(),
-        "pipe:0".to_owned(),
+        // Before `-i`: an input option, a position in the source, which is what
+        // `source_position` gives. After `-i` it would be output (post-filter) time and
+        // overshoot by the rate of speed, nightcore and vaporwave.
         "-ss".to_owned(),
         format!("{start:.3}"),
+        "-i".to_owned(),
+        "pipe:0".to_owned(),
         "-af".to_owned(),
         chain.to_owned(),
     ];
@@ -652,10 +655,10 @@ mod tests {
                 "-hide_banner",
                 "-loglevel",
                 "error",
-                "-i",
-                "pipe:0",
                 "-ss",
                 "30.000",
+                "-i",
+                "pipe:0",
                 "-af",
                 "bass=g=12",
                 "-vn",
