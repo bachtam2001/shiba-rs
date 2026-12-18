@@ -57,6 +57,66 @@ pub enum LiveError {
 /// yt-dlp flags a live stream itself. A public HLS playlist carries no such flag, so
 /// there the shape decides it: an m3u8 with no duration is a radio stream, while an m3u8
 /// with one is a recording.
+/// A readable name for a live source. yt-dlp appends ` YYYY-MM-DD HH:MM` to every live
+/// title and names a bare `.m3u8` "playlist"; those fall back to the URL's file name
+/// (`vov3` for `.../live/vov3.m3u8`) or its last directory (`gthn` for `.../gthn/playlist.m3u8`).
+pub fn live_name(title: Option<&str>, url: &str) -> String {
+    let title = title.unwrap_or_default();
+    let title = match title.rsplit_once(' ') {
+        Some((head, time)) if time.len() == 5 && time.as_bytes()[2] == b':' => head
+            .rsplit_once(' ')
+            .filter(|(_, date)| date.len() == 10 && date.as_bytes()[4] == b'-')
+            .map_or(title, |(name, _)| name),
+        _ => title,
+    }
+    .trim();
+    if !title.is_empty() && title != "playlist" {
+        return title.to_owned();
+    }
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let mut parts = path.trim_end_matches('/').rsplit('/');
+    let stem = |part: &str| part.split('.').next().unwrap_or(part).to_owned();
+    match parts.next().map(stem) {
+        Some(file) if !file.is_empty() && file != "playlist" && file != "index" => file,
+        _ => parts.next().map(stem).unwrap_or_else(|| url.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod live_name_tests {
+    use super::live_name;
+
+    #[test]
+    fn live_name_drops_the_date_stamp_and_falls_back_to_the_url() {
+        assert_eq!(
+            live_name(
+                Some("christmas lofi radio 2026-12-19 01:22"),
+                "https://youtube.com/x"
+            ),
+            "christmas lofi radio"
+        );
+        assert_eq!(
+            live_name(
+                Some("vov3 2026-12-19 01:20"),
+                "https://audio-lss.vov.vn/live/vov3.m3u8"
+            ),
+            "vov3"
+        );
+        assert_eq!(
+            live_name(
+                Some("playlist 2026-12-19 01:21"),
+                "https://play.vovgiaothong.vn/live/gthn/playlist.m3u8"
+            ),
+            "gthn"
+        );
+        assert_eq!(
+            live_name(None, "https://audio-lss.vov.vn/live/vov1.m3u8?token=1"),
+            "vov1"
+        );
+        assert_eq!(live_name(Some("Song 12:30"), "https://x/y"), "Song 12:30");
+    }
+}
+
 pub fn is_live(meta: &YouTubeDlMetadata) -> bool {
     if meta.is_live == Some(true) {
         return true;

@@ -98,7 +98,12 @@ pub fn create_playing_embed(
     // A live source has no state to report: it is neither paused nor finished, and it has
     // no length, so it is shown as what it is.
     if live::is_live(ytdl_data) {
-        embed = embed.title(TurtoMessage::new(ctx, TurtoMessageKind::Live).to_string());
+        let name = live::live_name(
+            ytdl_data.title.as_deref(),
+            ytdl_data.webpage_url.as_deref().unwrap_or(&ytdl_data.url),
+        );
+        let label = TurtoMessage::new(ctx, TurtoMessageKind::Live).to_string();
+        embed = embed.title(format!("{label} · {name}"));
     } else if let Some(title) = ytdl_data.title.as_deref() {
         match play_mode {
             Some(play_mode) => {

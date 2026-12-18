@@ -45,7 +45,7 @@ pub async fn playlist(
     tracing::info!("invoked");
 
     let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
-    // A live item has no title worth showing, so the queue lists it as what it is.
+    // A live item is listed with the marker before its name.
     let live_label = TurtoMessage::new(ctx, TurtoMessageKind::Live).to_string();
     let guild_data = ctx.data().guilds.entry(guild_id).or_default();
     let total_pages = playlist_page_len(&guild_data.playlist);
@@ -245,11 +245,13 @@ fn generate_playlist_str(playlist: &Playlist, page_index: usize, live_label: &st
     for (index, item) in page_with_indices(playlist, page_index) {
         res.push_str(&index.to_string());
         res.push_str(". ");
-        res.push_str(if item.is_live() {
-            live_label
+        if item.is_live() {
+            res.push_str(live_label);
+            res.push_str(" · ");
+            res.push_str(&crate::ytdl::live::live_name(item.title(), item.url()));
         } else {
-            item.title().unwrap_or_default()
-        });
+            res.push_str(item.title().unwrap_or_default());
+        }
         res.push('\n');
     }
     res
