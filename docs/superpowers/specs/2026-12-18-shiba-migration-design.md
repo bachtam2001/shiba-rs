@@ -43,6 +43,26 @@ turto's engine is kept as is. Changes:
 4. **Vietnamese by default.** turto picks text by each user's Discord language, so the Vietnamese text
    replaces the built-in defaults rather than going in a `[vi]` section. Error embeds are translated too.
 
+5. **Jockie-style extras** (added 2026-12-18; nothing locked behind premium):
+   - **24/7:** already in turto: `/autoleave off` stays in the channel. Only the Vietnamese text is new.
+   - **Autoplay:** `/autoplay` toggles it per server, saved in `guilds.json`. When the queue runs out, the
+     next song is taken from YouTube's mix for the last song (`https://www.youtube.com/watch?v=<id>&list=RD<id>`),
+     skipping songs played in the last 50 so it does not loop. Repeat wins over autoplay. Autoplay wins over
+     auto-leave on an empty queue. Songs it picks have no requester.
+   - **Lyrics:** `/lyrics [song]`, default the current song, from `https://lrclib.net/api/search` (no key).
+     Title is cleaned first (drop `(Official ...)`, `[MV]`, `ft.` parts). Long lyrics are split across embeds
+     of at most 4096 characters; nothing found says so.
+   - **Queue controls:** `/back` replays the previous song (history of the last 50 played, per server),
+     `/skipto n` drops the songs before position n, `/move from to`, `/replay` restarts the current song,
+     `/grab` DMs the caller the current song's title and link. `/skipto` goes through vote skip like `/skip`.
+   - **Guess the song:** `/guess start [rounds=10] [playlist]`, `/guess stop`. Each round plays 30 s of a song
+     starting at a random point between 20% and 60% of it; players type guesses in that text channel. A guess
+     is right when, after lower-casing, removing Vietnamese accents, bracketed parts and `ft.` parts, it
+     matches the title or the main artist with Jaro-Winkler ≥ 0.85, or contains the cleaned title. First
+     right guess gets 1 point; after 30 s the answer is shown. Scoreboard after each round and at the end.
+     Songs come from the given YouTube playlist, else `[shiba] guess_playlist` in `config.toml`. One game per
+     server; it refuses to start while music is playing. Only the starter or an admin can stop it.
+
 Shiba to turto names: play/p `/play`, now `/playwhat`, loop `/repeat`, queue `/playlist`,
 join and summon `/join`, the rest keep their names.
 

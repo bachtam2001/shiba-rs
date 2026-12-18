@@ -55,22 +55,20 @@ pub async fn remove(
     let length = guild_data.playlist.len();
 
     match remove_item {
-        RemoveType::Index(index) => {
-            match guild_data.playlist.remove(index) {
-                Some(removed) => {
-                    drop(guild_data);
+        RemoveType::Index(index) => match guild_data.playlist.remove(index) {
+            Some(removed) => {
+                drop(guild_data);
 
-                    let title = removed.title().unwrap_or_default();
-                    tracing::info!(removed = removed.url(), "remove single success");
-                    turto_say(ctx, Remove { title }).await?;
-                }
-                None => {
-                    drop(guild_data);
-
-                    turto_say(ctx, InvalidRemove { length }).await?;
-                }
+                let title = removed.title().unwrap_or_default();
+                tracing::info!(removed = removed.url(), "remove single success");
+                turto_say(ctx, Remove { title }).await?;
             }
-        }
+            None => {
+                drop(guild_data);
+
+                turto_say(ctx, InvalidRemove { length }).await?;
+            }
+        },
         RemoveType::Range { from, to } => {
             // `to` is already the exclusive end (`to_which` is inclusive), so the
             // range is valid iff `from < to <= length`. `to > length` rather than

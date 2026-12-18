@@ -1,3 +1,6 @@
+// A newer clippy flags every `Result<_, CommandError>` (serenity::Error is large); boxing it touches every command.
+#![allow(clippy::result_large_err)]
+
 pub(crate) use turto_macros::turto_command;
 
 pub mod bot;

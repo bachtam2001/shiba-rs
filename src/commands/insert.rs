@@ -1,9 +1,9 @@
-use tracing::{Span, instrument};
 use crate::{
     models::{alias::Context, error::CommandError},
     turto_command,
     utils::queue::{QueueType, enqueue},
 };
+use tracing::{Span, instrument};
 
 #[turto_command(
     short = "Add new item to the beginning of playlist.",

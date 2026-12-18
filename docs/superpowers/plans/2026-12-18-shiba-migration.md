@@ -120,3 +120,45 @@
 - [ ] Program name `shiba`, library name stays `turto` so upstream merges stay small. `/about` names Shiba and still credits turto and its author. Keep `LICENSE`. Delete the workflow that publishes turto's Docker image.
 - [ ] README in Vietnamese: create the bot, turn on Message Content Intent, invite it, fill in `.env` and `config.toml`, run it; the command list with old and new music names.
 - [ ] Run the checks and `cargo build --release`; commit `docs: describe Shiba`.
+
+### Task 9: Queue controls and play history
+
+**Files:** Create `src/commands/{back,skipto,move_item,replay,grab}.rs` (slash names `back`, `skipto`, `move`, `replay`, `grab`). Modify `src/models/guild/data.rs` (or where `GuildData` lives), `src/player/mod.rs`, `src/commands/mod.rs`, Vietnamese templates and help.
+
+**Interfaces:** Produces `GuildData.history: VecDeque<YouTubeDl>` (most recent last, max 50, `#[serde(skip)]`), `pub fn push_history(history: &mut VecDeque<YouTubeDl>, track: YouTubeDl)`, `pub fn move_item<T>(list: &mut VecDeque<T>, from: usize, to: usize) -> bool` (1-based, `false` when out of range).
+
+- [ ] Test `push_history` keeps the newest 50; test `move_item` for first↔last, same position, and out of range.
+- [ ] `advance` pushes the finished track into history before playing the next. `/back` puts the current song at the queue front and plays the last history entry. `/skipto n` removes the first n-1 queued songs then skips via the same vote as `/skip`. `/replay` seeks to 0. `/grab` DMs title + `webpage_url`; a closed DM gets a short Vietnamese reply.
+- [ ] Check the 25-choice `/help` test still passes; if not, mark the least used new commands `hide_in_help`.
+- [ ] Run the checks; commit `feat: back, skipto, move, replay, grab`.
+
+### Task 10: Autoplay
+
+**Files:** Create `src/player/autoplay.rs`, `src/commands/autoplay.rs`. Modify `GuildConfig`, `src/player/mod.rs`.
+
+**Interfaces:** Consumes `GuildData.history` (Task 9). Produces `GuildConfig.autoplay: bool` (`#[serde(default)]`), `pub fn mix_url(video_id: &str) -> String`, `pub fn pick_next(entries: &[String], recent: &HashSet<String>) -> Option<String>` (first entry URL whose video id is not recent and not the seed).
+
+- [ ] Test `mix_url("abc")` is `https://www.youtube.com/watch?v=abc&list=RDabc`; `pick_next` skips recent ids and returns `None` when all are recent; an old `guilds.json` without `autoplay` loads as `false`.
+- [ ] In `advance`, order is: repeat → next queued → autoplay (flat-extract the mix via `sidecar::extract(url, true)`, `pick_next`, `play_track`) → auto-leave. A failed mix lookup falls through to auto-leave. Video id comes from the finished track's URL.
+- [ ] `/autoplay` toggles and replies `Autoplay: {status}` in Vietnamese.
+- [ ] Run the checks; commit `feat: autoplay from YouTube mix`.
+
+### Task 11: Lyrics
+
+**Files:** Create `src/commands/lyrics.rs`, `src/utils/lyrics.rs`.
+
+**Interfaces:** Produces `pub fn clean_title(title: &str) -> String`, `pub fn split_lyrics(text: &str, max: usize) -> Vec<String>` (splits on line breaks, never inside a line unless one line exceeds `max`), `pub async fn search(query: &str) -> Result<Option<(String, String)>, reqwest::Error>` (track name, plain lyrics).
+
+- [ ] Test `clean_title("Sơn Tùng M-TP | Chúng Ta Của Tương Lai (Official MV)")` drops `(Official MV)`; `"Song ft. X [Lyrics]"` gives `Song`; `split_lyrics` pieces are all ≤ `max` and rejoin to the input.
+- [ ] `search` calls `https://lrclib.net/api/search?q=<query>` with `get_http_client()` and a `User-Agent` of `shiba-rs`; takes the first result with non-empty `plainLyrics`. `/lyrics [song]` defers, defaults to the current title, posts embeds of ≤ 4096 characters (max 3, then a link-free note that it was cut).
+- [ ] Run the checks; commit `feat: lyrics from lrclib`.
+
+### Task 12: Guess the song
+
+**Files:** Create `src/game/mod.rs`, `src/game/matching.rs`, `src/commands/guess.rs`. Modify `Cargo.toml` (add `strsim`, `deunicode`), `ShibaConfig` (`guess_playlist: Option<String>`), `src/bot.rs` (message event forwards to the running game).
+
+**Interfaces:** Produces `pub fn normalize(text: &str) -> String` (deunicode, lower-case, drop bracketed and `ft.`/`feat.` parts, keep `[a-z0-9 ]`, squash spaces), `pub fn is_correct(guess: &str, title: &str, artist: Option<&str>) -> bool`, `pub fn clip_start(duration_secs: f64, rng: &mut impl Rng) -> f64` (between 20% and 60%, 0 when duration unknown or under 40 s), `struct Game { channel: ChannelId, starter: UserId, scores: HashMap<UserId, u32>, answer: Option<(String, Option<String>)> }` stored in `Data` per guild.
+
+- [ ] Test `is_correct`: `"chung ta cua tuong lai"` matches `Chúng Ta Của Tương Lai (Official MV)`; `"son tung"` matches artist `Sơn Tùng M-TP`; `"hello"` does not match `Bohemian Rhapsody`; one typo in a long title still matches. Test `clip_start` bounds.
+- [ ] `/guess start [rounds] [playlist]`: refuse when something is playing or a game runs; join the caller's channel; per round take a random unplayed playlist entry, `play_track`, seek to `clip_start`, wait 30 s or the first right guess, stop, reveal title + scores. Guesses are read from that channel only, bots ignored, first right one scores. Rounds 1–30, default 10. `/guess stop` by starter or admin ends it with the final scores.
+- [ ] Run the checks; commit `feat: guess the song game`.
