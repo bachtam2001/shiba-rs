@@ -52,6 +52,8 @@ pub fn commands() -> Vec<Command> {
         reddit::mademeuwu(),
         confession::confession(),
         crate::commands::guess::command(),
+        crate::commands::guess::stopguess(),
+        crate::commands::guess::gskip(),
     ]
 }
 

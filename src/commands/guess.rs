@@ -1,16 +1,25 @@
 // poise's `#[rest]` parser expands to code rustc calls unreachable, outside the fn.
 #![allow(unreachable_code)]
 
-//! Guess the song: `/guess start [rounds] [playlist]`, `/guess stop`.
+//! Guess the song: `/guess [rounds] [playlist | genre | text]`, `/guess stop`,
+//! `/guess genre add|remove|list` and `>gskip`.
 //!
-//! Each round plays one song of the server's playlist from a random point in it and waits
-//! [`game::ROUND_SECS`] seconds or the first right guess. The rounds run here, inside the
-//! invocation, so the game's own state ([`game::Game`]) is what `/guess stop` and the
-//! message event reach: the running round is stopped by notifying it, and the guesses
-//! arrive from [`crate::handlers`].
+//! Each round plays one song from a random point in it and waits [`game::ROUND_SECS`]
+//! seconds or the first right guess; a hint goes up at [`game::hint::HINT_SECS`] and
+//! `>gskip` can end the round early with enough votes. The rounds run here, inside the
+//! invocation, so the game's own state ([`game::Game`]) is what `/guess stop` and
+//! `>gskip` and the message event reach: the running round is stopped or skipped by
+//! notifying it, and the guesses arrive from [`crate::handlers`].
+//!
+//! The songs come from [`game::source::Source`]: a playlist link, a genre name this server
+//! saved with `/guess genre add`, or search text that is auto-explored on YouTube.
 
 use crate::{
-    game::{self, Game, Guess, StopSignal, matching},
+    db,
+    game::{
+        self, Game, Guess, SkipVotes, StopSignal, hint, matching, score,
+        source::{self, Source},
+    },
     models::{alias::Command, alias::Context, error::CommandError},
     player::{self, PlayContext},
     shiba,
@@ -18,18 +27,25 @@ use crate::{
         guild::{GuildUtil, VoiceChannelState},
         join_voice_channel,
     },
-    ytdl::{YouTubeDl, YouTubeDlError, sidecar},
+    ytdl::{YouTubeDl, YouTubeDlError, sidecar, sidecar::SidecarError},
 };
+use rand::seq::SliceRandom;
 use serenity::all::{GuildId, Permissions, UserId};
 use songbird::{Call, tracks::PlayMode};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Mutex, mpsc, mpsc::Receiver};
 use tracing::warn;
 
-/// `>guess` with no subcommand.
-const USAGE: &str = "Đoán bài hát: `>guess start [số_lượt] [link playlist]` rồi `>guess stop`. `<:hutthuoc:779543902617206804>`";
+/// `>guess` with nothing to start with.
+const USAGE: &str = "Đoán bài hát: `>guess [số_lượt] [link playlist | thể loại | chữ tìm kiếm]` rồi `>guess stop`. `<:hutthuoc:779543902617206804>`";
+
+/// The source of a game the server did not choose one for: a search nobody configured.
+const DEFAULT_SOURCE: &str = "vpop";
+
+/// The longest a genre name or its source may be.
+const MAX_GENRE_NAME: usize = 200;
 
 /// The caller is not in a voice channel.
 const NO_VOICE: &str =
@@ -37,9 +53,6 @@ const NO_VOICE: &str =
 
 /// A game already runs in this server.
 const GAME_RUNNING: &str = "Đang có game đoán bài chạy rồi mà <:meow_glance:758735706360774666>";
-
-/// No playlist was given and the server has none configured.
-const NO_PLAYLIST: &str = "Chưa có playlist nào để đoán bài. Chỉ vô link playlist hoặc đặt `guess_playlist` trong config đi <:hutthuoc:779543902617206804>";
 
 /// The playlist holds nothing playable.
 const EMPTY_PLAYLIST: &str =
@@ -63,35 +76,96 @@ const NOT_STARTER: &str =
 /// A round ran out without a right guess.
 const TOO_SLOW: &str = "Hết 30 giây rồi, không ai đoán đúng <:pepe_suicide:758735705882361887>";
 
+/// The players voted `>gskip` often enough for the answer to go up.
+const SKIPPED: &str = "Đủ vote skip rồi, lên đáp án thôi <:pikachu_smile:767261524879867914>";
+
+/// Somebody voted `>gskip` without being in the voice channel.
+const NOT_PLAYER: &str =
+    "Vô voice channel đi rồi mới vote skip được <:hutthuoc:779543902617206804>";
+
+/// `>guess genre` with no subcommand.
+const GENRE_USAGE: &str = "Thể loại của server: `>guess genre add <tên> <link playlist hoặc chữ tìm kiếm>`, `>guess genre remove <tên>`, `>guess genre list`";
+
+/// A genre name that is not a name.
+const BAD_GENRE: &str =
+    "Nhập vào đàng hoàng coi, tên thể loại từ 1 đến 50 ký tự <:meow_glance:758735706360774666>";
+
+/// Somebody other than an administrator saved or dropped a genre.
+const NOT_ADMIN: &str =
+    "Chỉ quản trị viên mới thêm hoặc xoá thể loại được <:meow_glance:758735706360774666>";
+
+/// The server has no saved genre.
+const NO_GENRE: &str = "Server chưa lưu thể loại nào. Thêm đi: `>guess genre add <tên> <link playlist hoặc chữ tìm kiếm>` <:pepe_suicide:758735705882361887>";
+
 /// Started a game of guess the song.
 #[poise::command(
     slash_command,
     prefix_command,
     guild_only,
-    subcommands("guess_start", "guess_stop")
+    subcommands("guess_start", "guess_stop", "guess_genre"),
+    aliases("gts")
 )]
-pub async fn guess(ctx: Context<'_>) -> Result<(), CommandError> {
-    shiba::say(ctx, USAGE).await
+pub async fn guess(
+    ctx: Context<'_>,
+    #[description = "Số lượt đoán rồi link playlist, thể loại hoặc chữ tìm kiếm"]
+    #[rest]
+    rest: Option<String>,
+) -> Result<(), CommandError> {
+    // `>gts` and `>guess` start the game with whatever was typed after them; `>guess`
+    // alone only shows how to use it.
+    match rest
+        .as_deref()
+        .map(str::trim)
+        .filter(|rest| !rest.is_empty())
+    {
+        Some(rest) => {
+            // `>gts 10 vpop` is the short way of `>guess start 10 vpop`: whatever was
+            // typed after the command is split the same way.
+            let (rounds, source) = split_rounds(rest);
+            start(ctx, rounds, Some(source)).await
+        }
+        None => shiba::say(ctx, USAGE).await,
+    }
+}
+
+/// `typed` as `(rounds, source)`: a leading number is the rounds, the rest is the source.
+fn split_rounds(typed: &str) -> (Option<u32>, String) {
+    let mut words = typed.split_whitespace();
+
+    match words.next().and_then(|word| word.parse::<u32>().ok()) {
+        Some(rounds) => (Some(rounds), words.collect::<Vec<_>>().join(" ")),
+        None => (None, typed.to_owned()),
+    }
 }
 
 /// Play the songs of a playlist and let the players guess them.
 ///
 /// The game joins the caller's voice channel and refuses to start while music is playing
-/// or another game runs. Each round plays one song from a random point in it for
-/// [`game::ROUND_SECS`] seconds or until somebody guesses it right.
-#[poise::command(slash_command, prefix_command, guild_only)]
+/// or another game runs. The argument is a playlist link, a genre this server saved, or
+/// search text; with nothing given the server's configured playlist is used, and when it
+/// has none the game searches for [`DEFAULT_SOURCE`].
+#[poise::command(slash_command, prefix_command, guild_only, rename = "start")]
 pub async fn guess_start(
     ctx: Context<'_>,
     #[description = "Số lượt đoán, từ 1 đến 30 (mặc định 10)"]
     #[min = 1]
     #[max = 30]
     rounds: Option<u32>,
-    #[description = "Link playlist YouTube"]
+    #[description = "Link playlist YouTube, thể loại đã lưu, hoặc chữ tìm kiếm"]
     #[rest]
-    playlist: Option<String>,
+    rest: Option<String>,
 ) -> Result<(), CommandError> {
     tracing::info!("invoked");
 
+    start(ctx, rounds, rest).await
+}
+
+/// The game itself: the checks, the source of the songs, then the rounds.
+async fn start(
+    ctx: Context<'_>,
+    rounds: Option<u32>,
+    rest: Option<String>,
+) -> Result<(), CommandError> {
     let Ok(rounds) = game::parse_rounds(rounds) else {
         return shiba::say(ctx, BAD_ROUNDS).await;
     };
@@ -155,21 +229,25 @@ pub async fn guess_start(
         return shiba::say(ctx, GAME_RUNNING).await;
     }
 
-    let playlist = playlist
-        .map(|playlist| playlist.trim().to_owned())
-        .filter(|playlist| !playlist.is_empty())
-        .or_else(|| ctx.data().config.shiba.guess_playlist.clone());
+    let source = {
+        let genres = saved_genres(ctx, guild_id).await;
 
-    let Some(playlist) = playlist else {
-        return shiba::say(ctx, NO_PLAYLIST).await;
+        match rest
+            .as_deref()
+            .map(str::trim)
+            .filter(|rest| !rest.is_empty())
+        {
+            Some(typed) => source::resolve_source(typed, &genres),
+            None => match ctx.data().config.shiba.guess_playlist.as_deref() {
+                Some(link) => Source::Playlist(link.to_owned()),
+                None => Source::Search(DEFAULT_SOURCE.to_owned()),
+            },
+        }
     };
 
-    // A playlist listing takes seconds, so the reply is deferred before the extract.
+    // A listing takes seconds, so the reply is deferred before the extract.
     ctx.defer().await?;
-    let listing = sidecar::extract_flat_first(&playlist, game::PLAYLIST_ENTRIES)
-        .await
-        .map_err(YouTubeDlError::from)?;
-    let songs = game::songs(&listing);
+    let songs = songs_of(&source).await.map_err(YouTubeDlError::from)?;
     if songs.is_empty() {
         return shiba::say(ctx, EMPTY_PLAYLIST).await;
     }
@@ -182,6 +260,7 @@ pub async fn guess_start(
         answer: None,
         guesses: sender,
         stop: StopSignal::default(),
+        skip: SkipVotes::default(),
     };
 
     ctx.data().games.write().await.insert(guild_id, game_state);
@@ -195,10 +274,15 @@ pub async fn guess_start(
 /// End the running game with the final scores.
 ///
 /// Only the starter or an administrator may stop it; a running round is stopped at once.
-#[poise::command(slash_command, prefix_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, rename = "stop")]
 pub async fn guess_stop(ctx: Context<'_>) -> Result<(), CommandError> {
     tracing::info!("invoked");
 
+    stop_running(ctx).await
+}
+
+/// The stop itself: only the starter, an administrator or the owner may ask for it.
+async fn stop_running(ctx: Context<'_>) -> Result<(), CommandError> {
     let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
     let user_id = ctx.author().id;
 
@@ -213,14 +297,7 @@ pub async fn guess_stop(ctx: Context<'_>) -> Result<(), CommandError> {
         return shiba::say(ctx, NO_GAME).await;
     };
 
-    let is_admin = ctx
-        .author_member()
-        .await
-        .and_then(|member| member.permissions)
-        .map(Permissions::administrator)
-        .unwrap_or(false);
-
-    if user_id != starter && !is_admin && !ctx.data().config.is_owner(&user_id) {
+    if user_id != starter && !is_admin(&ctx).await && !ctx.data().config.is_owner(&user_id) {
         return shiba::say(ctx, NOT_STARTER).await;
     }
 
@@ -228,6 +305,159 @@ pub async fn guess_stop(ctx: Context<'_>) -> Result<(), CommandError> {
 
     tracing::info!("the running game was stopped");
     Ok(())
+}
+
+/// `>stopguess`: the same stop, under the name the plan gives it.
+#[poise::command(prefix_command, guild_only)]
+pub async fn stopguess(ctx: Context<'_>) -> Result<(), CommandError> {
+    tracing::info!("invoked");
+
+    stop_running(ctx).await
+}
+
+/// Vote to end the round in progress, with half of the players.
+#[poise::command(slash_command, prefix_command, guild_only)]
+pub async fn gskip(ctx: Context<'_>) -> Result<(), CommandError> {
+    tracing::info!("invoked");
+
+    let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
+
+    // Cloned out of the game, so no guard is held while the vote is counted or posted.
+    let skip = {
+        let games = ctx.data().games.read().await;
+        games.get(&guild_id).map(|game| game.skip.clone())
+    };
+
+    let Some(skip) = skip else {
+        return shiba::say(ctx, NO_GAME).await;
+    };
+
+    let players = players_in_voice(&ctx);
+    if !players.contains(&ctx.author().id) {
+        return shiba::say(ctx, NOT_PLAYER).await;
+    }
+
+    let votes = skip.add(ctx.author().id).await;
+    let needed = score::skip_votes_needed(players.len());
+
+    shiba::say(
+        ctx,
+        &format!("Đã vote skip bài này, số vote hiện tại: **{votes}/{needed}**"),
+    )
+    .await
+}
+
+/// The genres this server saved, so a name typed to `/guess start` resolves.
+#[poise::command(
+    slash_command,
+    prefix_command,
+    guild_only,
+    subcommands("genre_add", "genre_remove", "genre_list"),
+    rename = "genre"
+)]
+pub async fn guess_genre(ctx: Context<'_>) -> Result<(), CommandError> {
+    shiba::say(ctx, GENRE_USAGE).await
+}
+
+/// Save what a genre name resolves to, for this server.
+#[poise::command(slash_command, prefix_command, guild_only, rename = "add")]
+pub async fn genre_add(
+    ctx: Context<'_>,
+    #[description = "Tên thể loại"] name: String,
+    #[description = "Link playlist YouTube hoặc chữ tìm kiếm"]
+    #[rest]
+    source: String,
+) -> Result<(), CommandError> {
+    let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
+
+    if !is_admin(&ctx).await {
+        return shiba::say(ctx, NOT_ADMIN).await;
+    }
+
+    let name = name.trim().to_owned();
+    let source = source.trim().to_owned();
+
+    if name.is_empty()
+        || name.chars().count() > MAX_GENRE_NAME
+        || source.is_empty()
+        || source.chars().count() > MAX_GENRE_NAME
+    {
+        return shiba::say(ctx, BAD_GENRE).await;
+    }
+
+    if let Err(error) = db::add_genre(&ctx.data().db, guild_id, &name, &source).await {
+        warn!(error = ?error, "a genre was not saved");
+    }
+
+    shiba::say(
+        ctx,
+        &format!("Đã lưu thể loại **{name}** <:hutthuoc:779543902617206804>"),
+    )
+    .await
+}
+
+/// Drop one of this server's genres.
+#[poise::command(slash_command, prefix_command, guild_only, rename = "remove")]
+pub async fn genre_remove(
+    ctx: Context<'_>,
+    #[description = "Tên thể loại"] name: String,
+) -> Result<(), CommandError> {
+    let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
+
+    if !is_admin(&ctx).await {
+        return shiba::say(ctx, NOT_ADMIN).await;
+    }
+
+    let removed = match db::remove_genre(&ctx.data().db, guild_id, name.trim()).await {
+        Ok(removed) => removed,
+        Err(error) => {
+            warn!(error = ?error, "a genre was not removed");
+            false
+        }
+    };
+
+    if !removed {
+        return shiba::say(
+            ctx,
+            &format!("Chưa lưu thể loại **{name}** đâu má <:pepe_suicide:758735705882361887>"),
+        )
+        .await;
+    }
+
+    shiba::say(
+        ctx,
+        &format!("Đã xoá thể loại **{name}** <:hutthuoc:779543902617206804>"),
+    )
+    .await
+}
+
+/// List this server's genres.
+#[poise::command(slash_command, prefix_command, guild_only, rename = "list")]
+pub async fn genre_list(ctx: Context<'_>) -> Result<(), CommandError> {
+    let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
+
+    let genres = saved_genres(ctx, guild_id).await;
+    if genres.is_empty() {
+        return shiba::say(ctx, NO_GENRE).await;
+    }
+
+    let lines = genres
+        .iter()
+        .map(|(name, source)| format!("• **{name}** — {source}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    shiba::say(ctx, &format!("Thể loại của server:\n{lines}")).await
+}
+
+/// What came out of a round: who guessed it, and what the players did along the way.
+struct RoundResult {
+    /// The right guess, when somebody got it inside the time.
+    winner: Option<Guess>,
+    /// Whether a guess in this round named the artist, which is worth one more point.
+    artist_named: bool,
+    /// Whether the players voted `>gskip` often enough for the answer to go up.
+    skipped: bool,
 }
 
 /// Run every round: a random unplayed song, a clip in it, [`game::ROUND_SECS`] for the
@@ -259,6 +489,10 @@ async fn play_rounds(
             break;
         };
         played.insert(song.url.clone());
+
+        let skip = skip_of(ctx, guild_id).await.unwrap_or_default();
+        skip.clear().await;
+        let players = players_in_voice(&ctx).len();
 
         let track = YouTubeDl::new(song.url.clone()).requested_by(ctx.author().id);
         let meta = match player::play_track(play.clone(), call.clone(), track).await {
@@ -304,23 +538,32 @@ async fn play_rounds(
         )
         .await?;
 
-        let winner = wait_for_guess(ctx, guesses, &title, artist.as_deref()).await;
+        // The clock of the round starts with the question, so the points are the speed of
+        // the guess and not of the game.
+        let started = tokio::time::Instant::now();
+
+        let result = wait_for_guess(ctx, guesses, &title, artist.as_deref(), &skip, players).await;
         // The clip ends with the round: it must not play on through the reveal, or run
         // to its end after the game and wake autoplay.
         end_clip(ctx, guild_id).await;
 
-        if let Some(winner) = &winner {
-            score(ctx, guild_id, winner.user, 1).await;
-            shiba::say(
-                ctx,
-                &format!(
-                    "Đúng rồi! {} +1 điểm <:pikachu_smile:767261524879867914>",
-                    name_of(ctx, winner.user)
-                ),
-            )
-            .await?;
-        } else {
-            shiba::say(ctx, TOO_SLOW).await?;
+        match result.winner {
+            Some(winner) => {
+                let points = score::award(started.elapsed().as_secs_f64(), result.artist_named);
+                score(ctx, guild_id, winner.user, points).await;
+
+                shiba::say(
+                    ctx,
+                    &format!(
+                        "Đúng rồi! {} +{points} điểm <:pikachu_smile:767261524879867914>",
+                        name_of(ctx, winner.user)
+                    ),
+                )
+                .await?;
+            }
+            None => {
+                shiba::say(ctx, if result.skipped { SKIPPED } else { TOO_SLOW }).await?;
+            }
         }
 
         let artist_line = match &artist {
@@ -362,38 +605,157 @@ async fn play_rounds(
 }
 
 /// Wait for the first right guess of a round, or for [`game::ROUND_SECS`], or for
-/// `/guess stop`.
+/// [`game::hint::HINT_SECS`] (which posts the hint and carries on), or for `>gskip` with
+/// enough votes, or for `/guess stop`.
 async fn wait_for_guess(
     ctx: Context<'_>,
     guesses: &mut Receiver<Guess>,
     title: &str,
     artist: Option<&str>,
-) -> Option<Guess> {
-    let guild_id = ctx.guild_id()?;
+    skip: &SkipVotes,
+    players: usize,
+) -> RoundResult {
+    let guild_id = ctx.guild_id().unwrap_or_default();
+    let needed = score::skip_votes_needed(players);
+    let mut hint_sent = false;
+    let mut artist_named = false;
 
-    let stop = stop_of(ctx, guild_id).await;
+    let hint_at = tokio::time::sleep(Duration::from_secs(hint::HINT_SECS));
+    tokio::pin!(hint_at);
 
     let limit = tokio::time::sleep(Duration::from_secs(game::ROUND_SECS));
     tokio::pin!(limit);
 
+    let stop = stop_of(ctx, guild_id).await;
+
     loop {
+        // Checked before waiting, so a vote cast between two rounds is not lost.
+        if skip.count().await >= needed {
+            return RoundResult {
+                winner: None,
+                artist_named,
+                skipped: true,
+            };
+        }
+
+        let timed_out = RoundResult {
+            winner: None,
+            artist_named,
+            skipped: false,
+        };
+
         tokio::select! {
-            _ = &mut limit => return None,
+            _ = &mut limit => return timed_out,
 
             // Stopping ends the round that is running.
-            _ = stop.wait() => return None,
+            _ = stop.wait() => return timed_out,
+
+            // A vote wakes the round, which counts them at the top of this loop.
+            _ = skip.wait() => {}
+
+            // The hint goes up once, halfway through the round.
+            _ = &mut hint_at, if !hint_sent => {
+                hint_sent = true;
+                let _ = shiba::say(
+                    ctx,
+                    &format!("Gợi ý cho má: `{}` <:hutthuoc:779543902617206804>", hint::hint(title)),
+                )
+                .await;
+            }
 
             guess = guesses.recv() => match guess {
                 Some(guess) => {
+                    if score::names_artist(&guess.text, artist) {
+                        artist_named = true;
+                    }
+
                     if matching::is_correct(&guess.text, title, artist) {
-                        return Some(guess);
+                        return RoundResult {
+                            winner: Some(guess),
+                            artist_named,
+                            skipped: false,
+                        };
                     }
                 }
                 // The game ended, so the sender with it.
-                None => return None,
+                None => return timed_out,
             },
         }
     }
+}
+
+/// The songs a source offers: a playlist as it lists them, or a search that is
+/// auto-explored and shuffled, with the results a round cannot use dropped.
+async fn songs_of(source: &Source) -> Result<Vec<game::Song>, SidecarError> {
+    match source {
+        Source::Playlist(link) => {
+            let listing = sidecar::extract_flat_first(link, game::PLAYLIST_ENTRIES).await?;
+            Ok(game::songs(&listing))
+        }
+        Source::Search(text) => {
+            let listing =
+                sidecar::extract_flat_first(&source::search_query(text), source::SEARCH_ENTRIES)
+                    .await?;
+
+            let mut songs: Vec<game::Song> = game::songs(&listing)
+                .into_iter()
+                .filter(|song| source::guessable(song.duration))
+                .collect();
+
+            // A search comes back by relevance, so a game would always open with the same
+            // song.
+            let mut rng = rand::rng();
+            songs.shuffle(&mut rng);
+
+            Ok(songs)
+        }
+    }
+}
+
+/// The genres this server saved. A database that cannot be read leaves a game without
+/// genres rather than without a game.
+async fn saved_genres(ctx: Context<'_>, guild_id: GuildId) -> BTreeMap<String, String> {
+    match db::genres(&ctx.data().db, guild_id).await {
+        Ok(genres) => genres,
+        Err(error) => {
+            warn!(error = ?error, "the saved genres could not be read");
+            BTreeMap::new()
+        }
+    }
+}
+
+/// The players of a round: the members of the voice channel the bot is in, bots left out.
+fn players_in_voice(ctx: &Context<'_>) -> Vec<UserId> {
+    let Some(guild) = ctx.guild() else {
+        return Vec::new();
+    };
+
+    let bot = ctx.cache().current_user().id;
+    let Some(channel) = guild.get_user_voice_channel(&bot) else {
+        return Vec::new();
+    };
+
+    guild
+        .voice_states
+        .iter()
+        .filter(|(user, state)| {
+            state.channel_id == Some(channel)
+                && **user != bot
+                && guild
+                    .members
+                    .get(user)
+                    .is_none_or(|member| !member.user.bot)
+        })
+        .map(|(user, _)| *user)
+        .collect()
+}
+
+/// Whether the caller administers the server.
+async fn is_admin(ctx: &Context<'_>) -> bool {
+    ctx.author_member()
+        .await
+        .and_then(|member| member.permissions)
+        .is_some_and(Permissions::administrator)
 }
 
 /// The stop signal of the running game, cloned out of it.
@@ -405,6 +767,16 @@ async fn stop_of(ctx: Context<'_>, guild_id: GuildId) -> StopSignal {
         .get(&guild_id)
         .map(|game| game.stop.clone())
         .unwrap_or_default()
+}
+
+/// The `>gskip` votes of the running game, cloned out of it.
+async fn skip_of(ctx: Context<'_>, guild_id: GuildId) -> Option<SkipVotes> {
+    ctx.data()
+        .games
+        .read()
+        .await
+        .get(&guild_id)
+        .map(|game| game.skip.clone())
 }
 
 /// Add `points` to a player, on the running game.
@@ -487,10 +859,20 @@ pub fn command() -> Command {
 
     for subcommand in command.subcommands.iter_mut() {
         subcommand.description = Some(match subcommand.name.as_str() {
-            "guess_start" => "Bắt đầu một game đoán bài".to_owned(),
-            "guess_stop" => "Kết thúc game đoán bài đang chạy".to_owned(),
+            "start" => "Bắt đầu một game đoán bài".to_owned(),
+            "stop" => "Kết thúc game đoán bài đang chạy".to_owned(),
+            "genre" => "Thể loại của server để đoán bài".to_owned(),
             _ => subcommand.description.take().unwrap_or_default(),
         });
+
+        for genre in subcommand.subcommands.iter_mut() {
+            genre.description = Some(match genre.name.as_str() {
+                "add" => "Lưu một thể loại: link playlist hoặc chữ tìm kiếm".to_owned(),
+                "remove" => "Xoá một thể loại của server".to_owned(),
+                "list" => "Xem các thể loại của server".to_owned(),
+                _ => genre.description.take().unwrap_or_default(),
+            });
+        }
     }
 
     command
@@ -552,5 +934,69 @@ mod tests {
             Some("V-Pop")
         );
         assert_eq!(artist_of(&metadata(None, None, None)), None);
+    }
+
+    /// `>gts 10 vpop` and `>guess 10 vpop` are the short way of `>guess start 10 vpop`.
+    #[test]
+    fn a_typed_command_splits_rounds_from_its_source() {
+        assert_eq!(split_rounds("10 vpop"), (Some(10), "vpop".to_owned()));
+        assert_eq!(split_rounds("10"), (Some(10), String::new()));
+        assert_eq!(
+            split_rounds("vpop"),
+            (None, "vpop".to_owned()),
+            "no number means the default rounds"
+        );
+        assert_eq!(
+            split_rounds("nhac 5 tre"),
+            (None, "nhac 5 tre".to_owned()),
+            "a number that is not first is part of the source"
+        );
+    }
+
+    /// The names of the game and of its subcommands are what the slash registration and
+    /// the prefix parser dispatch on, so the descriptions must land on the renamed ones.
+    #[test]
+    fn the_command_and_its_subcommands_are_described() {
+        let command = command();
+
+        assert_eq!(command.name, "guess");
+        assert_eq!(command.aliases, vec!["gts".to_owned()]);
+
+        let subcommands: Vec<&str> = command
+            .subcommands
+            .iter()
+            .map(|sub| {
+                assert!(
+                    sub.description
+                        .as_deref()
+                        .is_some_and(|desc| !desc.is_empty()),
+                    "`{}` has no description",
+                    sub.name
+                );
+                sub.name.as_str()
+            })
+            .collect();
+        assert_eq!(subcommands, vec!["start", "stop", "genre"]);
+
+        let genre = command
+            .subcommands
+            .iter()
+            .find(|sub| sub.name == "genre")
+            .expect("the genre subcommand");
+        let names: Vec<&str> = genre
+            .subcommands
+            .iter()
+            .map(|sub| {
+                assert!(
+                    sub.description
+                        .as_deref()
+                        .is_some_and(|desc| !desc.is_empty()),
+                    "`{}` has no description",
+                    sub.name
+                );
+                sub.name.as_str()
+            })
+            .collect();
+        assert_eq!(names, vec!["add", "remove", "list"]);
     }
 }

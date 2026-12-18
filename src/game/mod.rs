@@ -6,7 +6,10 @@
 //! playlist reading and the pure rules, so [`crate::handlers`] can feed a message to a
 //! game and the choice of a song can be tested without the sidecar.
 
+pub mod hint;
 pub mod matching;
+pub mod score;
+pub mod source;
 
 use rand::Rng;
 use rand::seq::IndexedRandom;
@@ -14,7 +17,7 @@ use serenity::all::{ChannelId, GuildId, Message, UserId};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::{Notify, RwLock, mpsc};
+use tokio::sync::{Mutex, Notify, RwLock, mpsc};
 
 /// How long a round lasts before the answer is shown.
 pub const ROUND_SECS: u64 = 30;
@@ -51,6 +54,8 @@ pub struct Game {
     /// Set by `/guess stop`: a running round ends at once, and the game ends after the
     /// round it is in.
     pub stop: StopSignal,
+    /// The `>gskip` votes of the round in progress, emptied at the start of every round.
+    pub skip: SkipVotes,
 }
 
 /// `/guess stop`, so that a game can be ended while its rounds are being posted.
@@ -76,6 +81,47 @@ impl StopSignal {
     }
 
     /// Wait until [`Self::request()`].
+    pub async fn wait(&self) {
+        self.wake.notified().await
+    }
+}
+
+/// The `>gskip` votes of the rounds, counted in the game because `>gskip` arrives from
+/// another invocation than the round that has to read them.
+///
+/// A round checks the count before it waits and again after every wake, so a vote cast
+/// between two checks is never lost.
+#[derive(Debug, Clone, Default)]
+pub struct SkipVotes {
+    voters: Arc<Mutex<HashSet<UserId>>>,
+    wake: Arc<Notify>,
+}
+
+impl SkipVotes {
+    /// Count a vote and wake the round that is running. Returns how many there are now.
+    pub async fn add(&self, voter: UserId) -> usize {
+        // The guard is dropped before the wake: no lock is held across a wait.
+        let votes = {
+            let mut voters = self.voters.lock().await;
+            voters.insert(voter);
+            voters.len()
+        };
+
+        self.wake.notify_waiters();
+        votes
+    }
+
+    /// How many votes there are.
+    pub async fn count(&self) -> usize {
+        self.voters.lock().await.len()
+    }
+
+    /// Empty the votes, at the start of every round.
+    pub async fn clear(&self) {
+        self.voters.lock().await.clear();
+    }
+
+    /// Wait until a vote lands.
     pub async fn wait(&self) {
         self.wake.notified().await
     }

@@ -12,6 +12,7 @@ use chrono::Utc;
 use serenity::all::GuildId;
 use sqlx::sqlite::{SqlitePool, SqlitePoolOptions};
 use sqlx::{Executor, Row};
+use std::collections::BTreeMap;
 use std::path::Path;
 use tracing::error;
 
@@ -169,6 +170,66 @@ pub async fn import_json_once(pool: &SqlitePool, path: &Path) -> Result<bool, Im
     std::fs::rename(path, &imported)?;
 
     Ok(true)
+}
+
+/// The genres of one server, for `/guess start <name>`.
+const UPSERT_GENRE: &str = concat!(
+    "INSERT INTO guess_genres (guild_id, name, source) VALUES (?, ?, ?) ",
+    "ON CONFLICT (guild_id, name) DO UPDATE SET source = excluded.source",
+);
+
+/// Save what `/guess genre add` was given for one server, replacing a name already there.
+pub async fn add_genre(
+    pool: &SqlitePool,
+    guild: GuildId,
+    name: &str,
+    source: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(UPSERT_GENRE)
+        .bind(bitcast(guild.get()))
+        .bind(name)
+        .bind(source)
+        .execute(pool)
+        .await?;
+
+    Ok(())
+}
+
+/// Drop one of a server's genres. Returns whether one was there.
+pub async fn remove_genre(
+    pool: &SqlitePool,
+    guild: GuildId,
+    name: &str,
+) -> Result<bool, sqlx::Error> {
+    let removed = sqlx::query("DELETE FROM guess_genres WHERE guild_id = ? AND name = ?")
+        .bind(bitcast(guild.get()))
+        .bind(name)
+        .execute(pool)
+        .await?;
+
+    Ok(removed.rows_affected() > 0)
+}
+
+/// Every genre of one server, by name, for [`crate::game::source::resolve_source`].
+pub async fn genres(
+    pool: &SqlitePool,
+    guild: GuildId,
+) -> Result<BTreeMap<String, String>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT name, source FROM guess_genres WHERE guild_id = ? ORDER BY name COLLATE NOCASE",
+    )
+    .bind(bitcast(guild.get()))
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok((
+                row.try_get::<String, _>("name")?,
+                row.try_get::<String, _>("source")?,
+            ))
+        })
+        .collect()
 }
 
 /// `<name>.imported` beside the original file, the name the spec fixes.
@@ -383,6 +444,64 @@ mod tests {
             "a database that already holds servers is left alone"
         );
         assert!(path.exists(), "the second file must not be touched");
+    }
+
+    /// Genres belong to the server that saved them and to a name of it, so a game can
+    /// resolve `>guess start vpop` later. Saving a name twice replaces its source.
+    #[tokio::test]
+    async fn genres_are_saved_per_server_and_a_name_is_replaced() {
+        let pool = db().await;
+        let one = GuildId::new(111111111111111111);
+        let two = GuildId::new(222222222222222222);
+
+        add_genre(
+            &pool,
+            one,
+            "vpop",
+            "https://www.youtube.com/playlist?list=PLx",
+        )
+        .await
+        .expect("save a genre");
+        add_genre(&pool, one, "VPOP", "nhac tre viet nam")
+            .await
+            .expect("save the same name again");
+        add_genre(&pool, two, "ballad", "ballad viet nam")
+            .await
+            .expect("save a genre in another server");
+
+        assert_eq!(
+            genres(&pool, one).await.expect("read the genres"),
+            BTreeMap::from([("vpop".to_owned(), "nhac tre viet nam".to_owned())]),
+            "a name of the same server is replaced, whatever its case, and keeps the spelling it was first saved with"
+        );
+        assert_eq!(
+            genres(&pool, two).await.expect("read the genres"),
+            BTreeMap::from([("ballad".to_owned(), "ballad viet nam".to_owned())]),
+            "another server keeps its own genres"
+        );
+    }
+
+    /// `>guess genre remove` reports whether the name was saved at all.
+    #[tokio::test]
+    async fn a_genre_is_removed_by_name() {
+        let pool = db().await;
+        let guild = GuildId::new(111111111111111111);
+
+        add_genre(&pool, guild, "vpop", "vpop")
+            .await
+            .expect("save a genre");
+
+        assert!(
+            remove_genre(&pool, guild, "vpop").await.expect("remove"),
+            "the saved name is removed"
+        );
+        assert!(
+            !remove_genre(&pool, guild, "vpop")
+                .await
+                .expect("remove again"),
+            "a name that is not there is reported"
+        );
+        assert!(genres(&pool, guild).await.expect("read").is_empty());
     }
 
     /// `--data` may point at a file that was never written, which is the normal case.
