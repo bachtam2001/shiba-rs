@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{Mutex, Notify, RwLock, mpsc};
+use uuid::Uuid;
 
 /// How long a round lasts before the answer is shown.
 pub const ROUND_SECS: u64 = 30;
@@ -41,6 +42,9 @@ pub type Games = Arc<RwLock<HashMap<GuildId, Game>>>;
 /// One game of guess the song in one server.
 #[derive(Debug)]
 pub struct Game {
+    /// Which game this is, so the invocation that started it takes its own slot down and
+    /// not a game that started while it was running.
+    pub id: Uuid,
     /// The text channel the guesses are read from and the answers are posted in.
     pub channel: ChannelId,
     /// Who started it; they, or an administrator, may stop it.

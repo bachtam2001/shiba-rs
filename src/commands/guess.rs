@@ -17,7 +17,7 @@
 use crate::{
     db,
     game::{
-        self, Game, Guess, SkipVotes, StopSignal, hint, matching, score,
+        self, Game, Games, Guess, SkipVotes, StopSignal, hint, matching, score,
         source::{self, Source},
     },
     models::{alias::Command, alias::Context, error::CommandError, stats},
@@ -33,14 +33,19 @@ use crate::{
 use rand::seq::SliceRandom;
 use serenity::all::{GuildId, Permissions, UserId};
 use songbird::{Call, tracks::PlayMode};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map::Entry};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Mutex, mpsc, mpsc::Receiver};
 use tracing::warn;
+use uuid::Uuid;
 
-/// `>guess` with nothing to start with.
-const USAGE: &str = "Đoán bài hát: `>guess [số_lượt] [link playlist | thể loại | chữ tìm kiếm]` rồi `>guess stop`. `<:hutthuoc:779543902617206804>`";
+/// `/guess` with nothing to start with, in the server's own prefix.
+fn usage(prefix: &str) -> String {
+    format!(
+        "Đoán bài hát: `{prefix}guess [số_lượt] [link playlist | thể loại | chữ tìm kiếm]` rồi `{prefix}guess stop`. `<:hutthuoc:779543902617206804>`"
+    )
+}
 
 /// The source of a game the server did not choose one for: a search nobody configured.
 const DEFAULT_SOURCE: &str = "vpop";
@@ -84,8 +89,12 @@ const SKIPPED: &str = "Đủ vote skip rồi, lên đáp án thôi <:pikachu_smi
 const NOT_PLAYER: &str =
     "Vô voice channel đi rồi mới vote skip được <:hutthuoc:779543902617206804>";
 
-/// `>guess genre` with no subcommand.
-const GENRE_USAGE: &str = "Thể loại của server: `>guess genre add <tên> <link playlist hoặc chữ tìm kiếm>`, `>guess genre remove <tên>`, `>guess genre list`";
+/// `/guess genre` with no subcommand, in the server's own prefix.
+fn genre_usage(prefix: &str) -> String {
+    format!(
+        "Thể loại của server: `{prefix}guess genre add <tên> <link playlist hoặc chữ tìm kiếm>`, `{prefix}guess genre remove <tên>`, `{prefix}guess genre list`"
+    )
+}
 
 /// A genre name that is not a name.
 const BAD_GENRE: &str =
@@ -95,8 +104,12 @@ const BAD_GENRE: &str =
 const NOT_ADMIN: &str =
     "Chỉ quản trị viên mới thêm hoặc xoá thể loại được <:meow_glance:758735706360774666>";
 
-/// The server has no saved genre.
-const NO_GENRE: &str = "Server chưa lưu thể loại nào. Thêm đi: `>guess genre add <tên> <link playlist hoặc chữ tìm kiếm>` <:pepe_suicide:758735705882361887>";
+/// The server has no saved genre, in the server's own prefix.
+fn no_genre(prefix: &str) -> String {
+    format!(
+        "Server chưa lưu thể loại nào. Thêm đi: `{prefix}guess genre add <tên> <link playlist hoặc chữ tìm kiếm>` <:pepe_suicide:758735705882361887>"
+    )
+}
 
 /// Started a game of guess the song.
 #[poise::command(
@@ -125,7 +138,7 @@ pub async fn guess(
             let (rounds, source) = split_rounds(rest);
             start(ctx, rounds, Some(source)).await
         }
-        None => shiba::say(ctx, USAGE).await,
+        None => shiba::say(ctx, &usage(&ctx.data().config.shiba.prefix)).await,
     }
 }
 
@@ -226,7 +239,27 @@ async fn start(
         )
         .await;
     }
-    if ctx.data().games.read().await.contains_key(&guild_id) {
+
+    // The slot is taken here, checked and inserted under one guard, before anything is
+    // awaited: the extract below takes seconds, and two invocations that both passed the
+    // same check would otherwise run two games in the same server.
+    let (sender, mut guesses) = mpsc::channel(game::GUESS_QUEUE);
+    let game = Game {
+        id: Uuid::new_v4(),
+        channel: ctx.channel_id(),
+        starter: user_id,
+        scores: HashMap::new(),
+        answer: None,
+        guesses: sender,
+        stop: StopSignal::default(),
+        skip: SkipVotes::default(),
+    };
+
+    // The id of the game this invocation started, kept because the game itself goes into
+    // the map: the slot is taken down by comparing it.
+    let started = game.id;
+
+    if !take_slot(&ctx.data().games, guild_id, game).await {
         return shiba::say(ctx, GAME_RUNNING).await;
     }
 
@@ -248,28 +281,60 @@ async fn start(
 
     // A listing takes seconds, so the reply is deferred before the extract.
     ctx.defer().await?;
-    let songs = songs_of(&source).await.map_err(YouTubeDlError::from)?;
+
+    // A source that offers nothing playable leaves the slot this game took empty again, so
+    // the next `>guess` is not answered with a game that is not there.
+    let songs = match songs_of(&source).await {
+        Ok(songs) => songs,
+        Err(error) => {
+            release_slot(&ctx.data().games, guild_id, started).await;
+            return Err(CommandError::from(YouTubeDlError::from(error)));
+        }
+    };
+
     if songs.is_empty() {
+        release_slot(&ctx.data().games, guild_id, started).await;
         return shiba::say(ctx, EMPTY_PLAYLIST).await;
     }
 
-    let (sender, mut guesses) = mpsc::channel(game::GUESS_QUEUE);
-    let game_state = Game {
-        channel: ctx.channel_id(),
-        starter: user_id,
-        scores: HashMap::new(),
-        answer: None,
-        guesses: sender,
-        stop: StopSignal::default(),
-        skip: SkipVotes::default(),
-    };
-
-    ctx.data().games.write().await.insert(guild_id, game_state);
-
     let played = play_rounds(ctx, call, songs, rounds, &mut guesses).await;
 
-    ctx.data().games.write().await.remove(&guild_id);
+    // Only this game's slot goes: one started while this was running stays.
+    release_slot(&ctx.data().games, guild_id, started).await;
     played
+}
+
+/// Take this server's game slot: the game goes in when no game is running yet.
+///
+/// The check and the insert are one guard, so no await sits between them and two
+/// invocations cannot both take the slot.
+async fn take_slot(games: &Games, guild_id: GuildId, game: Game) -> bool {
+    let mut games = games.write().await;
+
+    match games.entry(guild_id) {
+        Entry::Occupied(_) => false,
+        Entry::Vacant(slot) => {
+            slot.insert(game);
+            true
+        }
+    }
+}
+
+/// Take down the game this invocation started, and only it: a game started while it was
+/// running keeps its slot. Whether one went is reported, so a game that never took a slot
+/// takes nobody's.
+async fn release_slot(games: &Games, guild_id: GuildId, started: Uuid) -> bool {
+    let mut games = games.write().await;
+
+    if games
+        .get(&guild_id)
+        .is_some_and(|running| running.id == started)
+    {
+        games.remove(&guild_id);
+        return true;
+    }
+
+    false
 }
 
 /// End the running game with the final scores.
@@ -357,7 +422,7 @@ pub async fn gskip(ctx: Context<'_>) -> Result<(), CommandError> {
     rename = "genre"
 )]
 pub async fn guess_genre(ctx: Context<'_>) -> Result<(), CommandError> {
-    shiba::say(ctx, GENRE_USAGE).await
+    shiba::say(ctx, &genre_usage(&ctx.data().config.shiba.prefix)).await
 }
 
 /// Save what a genre name resolves to, for this server.
@@ -388,6 +453,11 @@ pub async fn genre_add(
 
     if let Err(error) = db::add_genre(&ctx.data().db, guild_id, &name, &source).await {
         warn!(error = ?error, "a genre was not saved");
+        return shiba::say(
+            ctx,
+            &format!("Không lưu được thể loại **{name}** <:pepe_suicide:758735705882361887>"),
+        )
+        .await;
     }
 
     shiba::say(
@@ -439,7 +509,7 @@ pub async fn genre_list(ctx: Context<'_>) -> Result<(), CommandError> {
 
     let genres = saved_genres(ctx, guild_id).await;
     if genres.is_empty() {
-        return shiba::say(ctx, NO_GENRE).await;
+        return shiba::say(ctx, &no_genre(&ctx.data().config.shiba.prefix)).await;
     }
 
     let lines = genres
@@ -455,7 +525,8 @@ pub async fn genre_list(ctx: Context<'_>) -> Result<(), CommandError> {
 struct RoundResult {
     /// The right guess, when somebody got it inside the time.
     winner: Option<Guess>,
-    /// Whether a guess in this round named the artist, which is worth one more point.
+    /// Whether the winning guess itself named the artist, which is worth one more point for
+    /// the player who typed it.
     artist_named: bool,
     /// Whether the players voted `>gskip` often enough for the answer to go up.
     skipped: bool,
@@ -624,7 +695,6 @@ async fn wait_for_guess(
     let guild_id = ctx.guild_id().unwrap_or_default();
     let needed = score::skip_votes_needed(players);
     let mut hint_sent = false;
-    let mut artist_named = false;
 
     let hint_at = tokio::time::sleep(Duration::from_secs(hint::HINT_SECS));
     tokio::pin!(hint_at);
@@ -639,14 +709,14 @@ async fn wait_for_guess(
         if skip.count().await >= needed {
             return RoundResult {
                 winner: None,
-                artist_named,
+                artist_named: false,
                 skipped: true,
             };
         }
 
         let timed_out = RoundResult {
             winner: None,
-            artist_named,
+            artist_named: false,
             skipped: false,
         };
 
@@ -671,14 +741,14 @@ async fn wait_for_guess(
 
             guess = guesses.recv() => match guess {
                 Some(guess) => {
-                    if score::names_artist(&guess.text, artist) {
-                        artist_named = true;
-                    }
+                    // The extra point is worth for the guess that named the artist and got
+                    // it right, so it travels with that guess and not with the round.
+                    let named = score::names_artist(&guess.text, artist);
 
                     if matching::is_correct(&guess.text, title, artist) {
                         return RoundResult {
                             winner: Some(guess),
-                            artist_named,
+                            artist_named: named,
                             skipped: false,
                         };
                     }
@@ -832,19 +902,17 @@ async fn scores_of(ctx: Context<'_>, guild_id: GuildId) -> String {
     game::scoreboard(&pairs)
 }
 
-/// The artist a song is guessed against: yt-dlp's artist when the upload has one, the
-/// channel otherwise.
+/// The artist a song is guessed against: yt-dlp's artist when the upload has one.
+///
+/// The channel and the uploader are not an artist -- they are the channel that uploaded the
+/// song -- so they are not a name a player can guess or be paid for naming. With none, the
+/// round is guessed by its title alone.
 fn artist_of(meta: &crate::ytdl::YouTubeDlMetadata) -> Option<String> {
-    [
-        meta.artist.as_deref(),
-        meta.uploader.as_deref(),
-        meta.channel.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .map(str::trim)
-    .find(|artist| !artist.is_empty())
-    .map(str::to_owned)
+    meta.artist
+        .as_deref()
+        .map(str::trim)
+        .filter(|artist| !artist.is_empty())
+        .map(str::to_owned)
 }
 
 /// The `/guess` command, with a description for the slash registration.
@@ -888,47 +956,165 @@ async fn end_clip(ctx: Context<'_>, guild_id: serenity::all::GuildId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serenity::all::ChannelId;
 
+    fn metadata(
+        artist: Option<&str>,
+        uploader: Option<&str>,
+        channel: Option<&str>,
+    ) -> crate::ytdl::YouTubeDlMetadata {
+        crate::ytdl::YouTubeDlMetadata {
+            artist: artist.map(str::to_owned),
+            album: None,
+            channel: channel.map(str::to_owned),
+            duration: None,
+            filesize: None,
+            http_headers: None,
+            release_date: None,
+            thumbnail: None,
+            title: None,
+            track: None,
+            upload_date: None,
+            uploader: uploader.map(str::to_owned),
+            url: String::new(),
+            webpage_url: None,
+            protocol: None,
+            timestamp: None,
+            uploader_url: None,
+            channel_url: None,
+            is_live: None,
+            available_at: None,
+        }
+    }
+
+    /// Only an upload that carries an artist is guessed against one: the channel that
+    /// uploaded the song is not its artist, and a name from it would be neither a match nor
+    /// a point worth naming.
     #[test]
-    fn the_artist_falls_back_to_the_channel() {
-        let metadata = |artist: Option<&str>, uploader: Option<&str>, channel: Option<&str>| {
-            crate::ytdl::YouTubeDlMetadata {
-                artist: artist.map(str::to_owned),
-                album: None,
-                channel: channel.map(str::to_owned),
-                duration: None,
-                filesize: None,
-                http_headers: None,
-                release_date: None,
-                thumbnail: None,
-                title: None,
-                track: None,
-                upload_date: None,
-                uploader: uploader.map(str::to_owned),
-                url: String::new(),
-                webpage_url: None,
-                protocol: None,
-                timestamp: None,
-                uploader_url: None,
-                channel_url: None,
-                is_live: None,
-                available_at: None,
-            }
-        };
-
+    fn only_the_artist_of_the_upload_is_guessed_against() {
         assert_eq!(
             artist_of(&metadata(Some("Sơn Tùng M-TP"), None, None)).as_deref(),
             Some("Sơn Tùng M-TP")
         );
         assert_eq!(
-            artist_of(&metadata(None, Some("HOSE"), Some("HOSE"))).as_deref(),
-            Some("HOSE")
+            artist_of(&metadata(None, Some("HOSE"), Some("HOSE"))),
+            None,
+            "the uploader is not the artist"
         );
         assert_eq!(
-            artist_of(&metadata(None, Some("  "), Some("V-Pop"))).as_deref(),
-            Some("V-Pop")
+            artist_of(&metadata(Some("  "), Some("HOSE"), None)),
+            None,
+            "an empty artist is no artist"
         );
         assert_eq!(artist_of(&metadata(None, None, None)), None);
+    }
+
+    /// The extra point for naming the artist travels with the guess that named it: two
+    /// players, one typing the title and one naming the artist, are paid for what each of
+    /// them typed and not for the round.
+    #[test]
+    fn the_artist_point_goes_with_the_guess_that_named_it() {
+        let titled = "ta cloud Sơn Tùng M-TP";
+        assert!(
+            matching::is_correct(titled, "Ta Cloud", Some("Sơn Tùng M-TP")),
+            "a guess with the title in it is right"
+        );
+        assert!(
+            score::names_artist(titled, Some("Sơn Tùng M-TP")),
+            "and it names the artist, so it is worth the extra point"
+        );
+
+        let title_only = "ta cloud";
+        assert!(
+            matching::is_correct(title_only, "Ta Cloud", Some("Sơn Tùng M-TP")),
+            "the title alone is right"
+        );
+        assert!(
+            !score::names_artist(title_only, Some("Sơn Tùng M-TP")),
+            "but nobody who typed only the title named the artist"
+        );
+
+        let artist_only = "Sơn Tùng M-TP";
+        assert!(
+            matching::is_correct(artist_only, "Ta Cloud", Some("Sơn Tùng M-TP")),
+            "the artist of the song is a way of naming it"
+        );
+        assert!(
+            score::names_artist(artist_only, Some("Sơn Tùng M-TP")),
+            "and it named the artist, so that player gets the extra point"
+        );
+    }
+
+    /// One game per server: the second invocation is answered while the first runs, and a
+    /// game that did not take the slot takes nobody's down -- nor a game that started after
+    /// it.
+    #[tokio::test]
+    async fn one_game_holds_the_slot_and_each_game_releases_its_own() {
+        let games: Games = Default::default();
+        let guild = GuildId::new(7);
+
+        let game = Game {
+            id: Uuid::new_v4(),
+            channel: ChannelId::new(1),
+            starter: UserId::new(2),
+            scores: HashMap::new(),
+            answer: None,
+            guesses: mpsc::channel(4).0,
+            stop: StopSignal::default(),
+            skip: SkipVotes::default(),
+        };
+        let started = game.id;
+
+        assert!(
+            take_slot(&games, guild, game).await,
+            "the first game takes the slot"
+        );
+
+        let second = Game {
+            id: Uuid::new_v4(),
+            channel: ChannelId::new(1),
+            starter: UserId::new(3),
+            scores: HashMap::new(),
+            answer: None,
+            guesses: mpsc::channel(4).0,
+            stop: StopSignal::default(),
+            skip: SkipVotes::default(),
+        };
+        assert!(
+            !take_slot(&games, guild, second).await,
+            "a second game is refused"
+        );
+        assert!(
+            games.read().await.contains_key(&guild),
+            "the first one still runs"
+        );
+
+        assert!(
+            !release_slot(&games, guild, Uuid::new_v4()).await,
+            "a game that never took the slot takes nobody's down"
+        );
+        assert!(
+            release_slot(&games, guild, started).await,
+            "the game that started releases its own slot"
+        );
+        assert!(!games.read().await.contains_key(&guild));
+    }
+
+    /// The replies name the game in the prefix the server set, so `>guess` under a `!`
+    /// prefix does not send people to a command that is not there.
+    #[test]
+    fn the_replies_name_the_game_in_the_configured_prefix() {
+        for (reply, command) in [
+            (usage("!"), "!guess stop"),
+            (genre_usage("!"), "!guess genre list"),
+            (no_genre("!"), "!guess genre add"),
+        ] {
+            assert!(reply.contains(command), "{reply} does not name `{command}`");
+            assert!(
+                !reply.contains(">guess"),
+                "{reply} keeps the prefix Shiba is called with"
+            );
+        }
     }
 
     /// `>gts 10 vpop` and `>guess 10 vpop` are the short way of `>guess start 10 vpop`.

@@ -484,8 +484,10 @@ impl TryFrom<Context<'_>> for PlayContext {
 
 #[cfg(test)]
 mod tests {
-    use super::{AfterEnd, after_end, queue_changed, still_the_one};
+    use super::{AfterEnd, after_end, game_runs, queue_changed, still_the_one};
     use crate::{models::guild::repeat::RepeatMode, ytdl::YouTubeDl};
+    use serenity::all::GuildId;
+    use std::collections::HashMap;
     use std::collections::VecDeque;
 
     fn track(name: &str) -> YouTubeDl {
@@ -605,6 +607,39 @@ mod tests {
         assert!(
             !still_the_one(Some("https://youtu.be/other"), stopped),
             "a `/play` in the meantime is what plays now"
+        );
+    }
+
+    /// A clip of a guess-the-song round is not a song that ends the queue: while a game runs
+    /// in the server, an ending -- the clip running past a short song's end -- moves nothing.
+    #[tokio::test]
+    async fn a_game_keeps_the_clips_of_its_rounds_out_of_the_queue() {
+        use crate::game::{Game, Games};
+        use serenity::all::{ChannelId, UserId};
+        use uuid::Uuid;
+
+        let games: Games = Default::default();
+        let guild = GuildId::new(7);
+
+        assert!(!game_runs(&games, guild).await, "no game is running");
+
+        games.write().await.insert(
+            guild,
+            Game {
+                id: Uuid::new_v4(),
+                channel: ChannelId::new(1),
+                starter: UserId::new(2),
+                scores: HashMap::new(),
+                answer: None,
+                guesses: tokio::sync::mpsc::channel(1).0,
+                stop: crate::game::StopSignal::default(),
+                skip: crate::game::SkipVotes::default(),
+            },
+        );
+
+        assert!(
+            game_runs(&games, guild).await,
+            "a running game holds the server"
         );
     }
 
