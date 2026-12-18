@@ -352,7 +352,8 @@ async fn follow(ctx: Context<'_>, mut post: Message, mut confirmation: Message, 
             _ => return,
         };
 
-        let place = format!("<#{}>", dm.get());
+        // The notice names the server channel the confession was posted to, not the DM.
+        let place = format!("<#{}>", post.channel_id.get());
         let id = post.id.get();
 
         match change {
