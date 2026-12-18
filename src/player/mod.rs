@@ -174,6 +174,19 @@ pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeD
         }
     }
 
+    // Nothing follows the song that ended, so it is no longer playing. Its entry goes,
+    // or the idle countdown would find it still there and never leave. Only that song's
+    // entry: a `/play` in the meantime has put a new one in its place.
+    {
+        let mut playing = ctx.playing.write().await;
+        if playing
+            .get(&ctx.guild_id)
+            .is_some_and(|p| p.ytdlfile.url() == current.url())
+        {
+            playing.remove(&ctx.guild_id);
+        }
+    }
+
     if auto_leave.leaves_on_empty_queue() {
         // Shiba waited three minutes with an empty queue before leaving, and the wait ends
         // as soon as a song starts. A live stream behind an empty queue is not a quiet
