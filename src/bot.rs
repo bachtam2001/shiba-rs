@@ -6,6 +6,7 @@ use crate::{
         error::on_error,
     },
     models::{data::Data, guild::Guilds},
+    shiba,
 };
 use poise::{Framework, FrameworkOptions};
 use serenity::{Client, all::ClientBuilder, prelude::GatewayIntents};
@@ -31,11 +32,21 @@ impl Turto {
         data: Data,
         data_path: impl AsRef<Path>,
     ) -> Result<Self, serenity::Error> {
+        // Shiba's text commands are appended to turto's own, they are registered as plain
+        // prefix commands and never feed `/help`.
+        let mut commands = create_commands(&data.config, &data.help);
+        commands.extend(shiba::commands());
+
         let options = FrameworkOptions {
-            commands: create_commands(&data.config, &data.help),
+            commands,
             command_check: Some(command_check),
             on_error,
             pre_command,
+            prefix_options: poise::PrefixFrameworkOptions {
+                prefix: Some(data.config.shiba.prefix.clone()),
+                case_insensitive_commands: true,
+                ..Default::default()
+            },
             ..Default::default()
         };
 
@@ -54,7 +65,8 @@ impl Turto {
             })
             .options(options)
             .build();
-        let intents = GatewayIntents::non_privileged();
+        // Prefix commands see nothing without the message content of every message.
+        let intents = GatewayIntents::non_privileged() | GatewayIntents::MESSAGE_CONTENT;
         let client = ClientBuilder::new(token, intents)
             .framework(framework)
             .event_handler(serenity_event_handler)

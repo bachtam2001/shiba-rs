@@ -13,6 +13,7 @@ pub mod message;
 pub mod models;
 pub mod player;
 pub mod sched;
+pub mod shiba;
 pub mod signal;
 pub mod utils;
 pub mod ytdl;

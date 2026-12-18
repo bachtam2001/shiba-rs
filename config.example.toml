@@ -20,6 +20,23 @@ auto_save = true
 auto_save_interval = 3600
 
 
+# Shiba's own commands are typed with the prefix below (`>mock`, `>shout`, `>help`),
+# they are prefix commands and not slash commands.
+[shiba]
+# The prefix of Shiba's text commands
+prefix = ">"
+
+# Where the command log is posted, one channel id. Leave it out to keep the log off
+#log_channel =
+
+# The channels `>delete` may run in
+purge_channels = [899925135279132683, 789157458647711785, 791112384924090389]
+
+# Where each server's confessions are posted: one `server id = channel id` line per server
+[shiba.confession_channels]
+447040511681757184 = 932706258102919238
+
+
 [ytdlp]
 # Use nightly (pre-release) builds of yt-dlp
 use_nightly = false
