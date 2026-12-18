@@ -251,9 +251,13 @@ pub async fn remove_msg(
             seal(ctx, count).await;
             format!("{}", u32::from(count) + 1)
         }
+        // A typo must not wipe the channel: say so and delete nothing.
         None => {
-            seal(ctx, PURGE_MAX).await;
-            "tất cả".to_owned()
+            return say(
+                ctx,
+                &format!("Nhập số tin nhắn từ 1 tới {PURGE_MAX} thôi má."),
+            )
+            .await;
         }
     };
 
