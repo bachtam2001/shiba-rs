@@ -8,13 +8,13 @@
 // branch always returns, so rustc reports code after it as unreachable. It is never.
 #![allow(unreachable_code)]
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use crate::models::{alias::Context, error::CommandError};
 use poise::CreateReply;
 use serenity::all::{
     ChannelId, CreateAllowedMentions, CreateEmbed, CreateEmbedFooter, CreateMessage, EditMessage,
-    Event, Message, MessageId, Timestamp,
+    Event, GuildId, Message, MessageId, Timestamp,
 };
 use serenity::collector::{self, MessageCollector};
 use serenity::futures::StreamExt as _;
@@ -95,10 +95,16 @@ enum Change {
 
 /// The change an event carries, when it is the confession's own message. Any other
 /// message an edit or a delete touches is left out.
+///
+/// An update counts as an edit only when it carries the text of the message: Discord also
+/// sends an update for a message whose embeds resolved, with no content in it, and reposting
+/// such an update as an edit would empty the post and count an edit that never happened.
 fn change_of(event: &Event, source: MessageId, dm: ChannelId) -> Option<Change> {
     match event {
         Event::MessageUpdate(update)
-            if update.channel_id == dm && is_same_message(source, update.id) =>
+            if update.channel_id == dm
+                && is_same_message(source, update.id)
+                && update.content.is_some() =>
         {
             Some(Change::Edited(Draft {
                 text: update.content.clone().unwrap_or_default(),
@@ -127,25 +133,43 @@ fn server_choice(typed: &str, count: usize) -> Option<usize> {
     (1..=count).contains(&number).then_some(number)
 }
 
-/// The servers the caller is in and that have a confession channel, as (name, channel).
-fn confession_servers(ctx: &Context<'_>) -> Vec<(String, ChannelId)> {
-    let cache = ctx.cache();
-    let author = ctx.author().id;
+/// Which server of the configured list a server's confession channel is taken from.
+fn configured(
+    confession_channels: &HashMap<GuildId, ChannelId>,
+    guild: GuildId,
+) -> Option<ChannelId> {
+    confession_channels.get(&guild).copied()
+}
 
-    let mut servers: Vec<(String, ChannelId)> = ctx
-        .data()
-        .config
-        .shiba
-        .confession_channels
-        .iter()
-        .filter_map(|(guild, channel)| {
-            let guild = cache.guild(*guild)?;
-            guild
-                .members
-                .contains_key(&author)
-                .then(|| (guild.name.clone(), *channel))
-        })
-        .collect();
+/// The servers the caller is in and that have a confession channel, as (name, channel).
+///
+/// Membership is asked of the API and not read from the cache: without the
+/// `GUILD_MEMBERS` intent the cache holds only the members the bot heard in a voice
+/// channel, so every other member would look like a stranger.
+async fn confession_servers(ctx: &Context<'_>) -> Vec<(String, ChannelId)> {
+    let author = ctx.author().id;
+    let channels = &ctx.data().config.shiba.confession_channels;
+
+    let mut servers: Vec<(String, ChannelId)> = Vec::new();
+
+    for guild in channels.keys() {
+        if guild.member(ctx.http(), author).await.is_err() {
+            continue;
+        }
+
+        // The channel this server posts its confessions to: the one on the list.
+        let Some(channel) = configured(channels, *guild) else {
+            continue;
+        };
+
+        let name = ctx
+            .cache()
+            .guild(*guild)
+            .map(|guild| guild.name.clone())
+            .unwrap_or_default();
+
+        servers.push((name, channel));
+    }
 
     servers.sort_by(|left, right| left.0.cmp(&right.0));
     servers
@@ -156,7 +180,7 @@ fn confession_servers(ctx: &Context<'_>) -> Vec<(String, ChannelId)> {
 pub async fn confession(ctx: Context<'_>) -> Result<(), CommandError> {
     delete_invocation(ctx).await;
 
-    let servers = confession_servers(&ctx);
+    let servers = confession_servers(&ctx).await;
     if servers.is_empty() {
         return say(
             ctx,
@@ -213,7 +237,8 @@ pub async fn confession(ctx: Context<'_>) -> Result<(), CommandError> {
         .into_message()
         .await?;
 
-    follow(ctx, post, confirmation).await;
+    // What is followed is the author's own message, not the post the bot made of it.
+    follow(ctx, post, confirmation, source).await;
 
     Ok(())
 }
@@ -305,9 +330,13 @@ async fn ask_confession(ctx: Context<'_>) -> Result<Option<Message>, CommandErro
 
 /// Follow the author's own message: every change updates the post or removes it, and
 /// each change starts a fresh window. Nothing is logged with the text or the author.
-async fn follow(ctx: Context<'_>, mut post: Message, mut confirmation: Message) {
-    let dm = post.channel_id;
-    let source = post.id;
+///
+/// `source` is the message the confession came from, in the author's private channel, and
+/// is what the changes are matched against -- the post is the bot's own message and is only
+/// ever edited here.
+async fn follow(ctx: Context<'_>, mut post: Message, mut confirmation: Message, source: Message) {
+    let dm = source.channel_id;
+    let source = source.id;
 
     let changes = collector::collect(&ctx.serenity_context().shard, move |event| {
         change_of(event, source, dm)
@@ -369,6 +398,95 @@ async fn follow(ctx: Context<'_>, mut post: Message, mut confirmation: Message) 
 mod tests {
     use super::*;
     use serde_json::Value;
+    use serenity::all::MessageUpdateEvent;
+
+    /// An update event as Discord sends it: only what the test cares about is set.
+    fn update(id: u64, channel: u64, content: Option<&str>) -> Event {
+        let mut body = serde_json::json!({
+            "id": id.to_string(),
+            "channel_id": channel.to_string(),
+        });
+
+        if let Some(content) = content {
+            body["content"] = Value::String(content.to_owned());
+        }
+
+        Event::MessageUpdate(
+            serde_json::from_value::<MessageUpdateEvent>(body).expect("the update is JSON"),
+        )
+    }
+
+    fn delete(id: u64, channel: u64) -> Event {
+        let body = serde_json::json!({
+            "id": id.to_string(),
+            "channel_id": channel.to_string(),
+        });
+
+        Event::MessageDelete(
+            serde_json::from_value::<serenity::all::MessageDeleteEvent>(body)
+                .expect("the delete is JSON"),
+        )
+    }
+
+    /// The confessions are followed in the author's private channel, so a change has to
+    /// come from there and from that message: the post the bot made is a different id in a
+    /// different channel, and its own updates are not edits of the confession.
+    #[test]
+    fn only_the_authors_own_message_in_the_private_channel_is_followed() {
+        let dm = ChannelId::new(447_040_511_681_757_184);
+        let post = ChannelId::new(1);
+        let source = MessageId::new(447_040_511_681_757_184);
+        let bot_post = MessageId::new(999_999_999_999_999_999);
+
+        let edited = change_of(&update(source.get(), dm.get(), Some("sửa rồi")), source, dm);
+
+        assert!(
+            matches!(edited, Some(Change::Edited(_))),
+            "the author edited their own message"
+        );
+
+        // A resolution of the embeds carries no content, so it is not an edit.
+        assert!(
+            change_of(&update(source.get(), dm.get(), None), source, dm).is_none(),
+            "an update without content is not an edit"
+        );
+
+        // The post the bot made is a message of its own in the confession channel.
+        assert!(
+            change_of(&update(bot_post.get(), post.get(), Some("sửa")), source, dm).is_none(),
+            "an edit of the bot's own post is not an edit of the confession"
+        );
+
+        assert!(
+            matches!(
+                change_of(&delete(source.get(), dm.get()), source, dm),
+                Some(Change::Deleted)
+            ),
+            "the author deleted their own message"
+        );
+
+        assert!(
+            change_of(&delete(bot_post.get(), post.get()), source, dm).is_none(),
+            "a delete of the bot's post is left out"
+        );
+    }
+
+    /// Only the servers of the configured list are offered, with their own channel.
+    #[test]
+    fn a_confession_is_posted_to_the_channel_configured_for_its_server() {
+        let here = GuildId::new(100);
+        let other = GuildId::new(200);
+        let channels = HashMap::from([(here, ChannelId::new(10)), (other, ChannelId::new(20))]);
+
+        assert_eq!(configured(&channels, here), Some(ChannelId::new(10)));
+        assert_eq!(configured(&channels, other), Some(ChannelId::new(20)));
+        assert_eq!(
+            configured(&channels, GuildId::new(300)),
+            None,
+            "a server without a confession channel is not offered"
+        );
+        assert_eq!(configured(&HashMap::new(), here), None);
+    }
 
     fn embed_of(draft: Draft) -> Value {
         serde_json::to_value(confession_embed(&draft)).expect("the embed is JSON")
