@@ -29,6 +29,17 @@ pub fn push_history(history: &mut VecDeque<YouTubeDl>, track: YouTubeDl) {
     }
 }
 
+impl GuildData {
+    /// What the end of a track leaves behind in this server: what plays next and what is
+    /// now in the queue and the history. See [`after_end`](crate::player::after_end),
+    /// which does the decision; this takes both halves as one borrow of the server.
+    pub fn after_end(&mut self, current: &YouTubeDl) -> crate::player::AfterEnd {
+        let repeat = self.config.repeat;
+
+        self.playlist.after_end(repeat, current, &mut self.history)
+    }
+}
+
 /// Move the queued song at position `from` to position `to`, both counted from 1, and
 /// report whether it moved. Both positions have to be inside the queue, and moving a
 /// song onto its own place is fine -- it just does nothing.

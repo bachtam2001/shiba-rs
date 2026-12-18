@@ -5,9 +5,10 @@
 //! deserialization costs every guild its queue, bans and settings.
 
 use turto::models::guild::Guilds;
+use turto::models::guild::repeat::RepeatMode;
 use turto::ytdl::YouTubeDl;
 
-/// A stored volume outside `0.0..=1.0` -- hand-edited, or written by an older build --
+/// A stored volume outside `0.0..=2.0` -- hand-edited, or written by an older build --
 /// is clamped, and the rest of the file loads intact.
 #[test]
 fn an_out_of_range_stored_volume_is_clamped_without_losing_the_file() {
@@ -36,14 +37,14 @@ fn an_out_of_range_stored_volume_is_clamped_without_losing_the_file() {
     for entry in guilds.iter() {
         let volume = *entry.config.volume;
         assert!(
-            (0.0..=1.0).contains(&volume),
+            (0.0..=2.0).contains(&volume),
             "stored volume {volume} escaped the valid range"
         );
     }
 
     let repeat_guild = guilds
         .iter()
-        .find(|entry| entry.config.repeat)
+        .find(|entry| entry.config.repeat == RepeatMode::Song)
         .expect("the second guild's settings must survive");
     assert_eq!(
         repeat_guild.config.banned.len(),
@@ -139,5 +140,74 @@ fn a_stored_server_without_autoplay_loads_as_off() {
     assert!(
         !entry.config.autoplay,
         "autoplay is off until someone turns it on"
+    );
+}
+
+/// Repeat was stored as a boolean before the modes existed, and a queue file that fails
+/// to load costs a server its whole queue, so `true` has to read as the song mode and
+/// `false` as none.
+#[test]
+fn a_stored_bool_repeat_loads_as_song_or_off() {
+    let file = tempfile::NamedTempFile::new().expect("temp file");
+    std::fs::write(
+        file.path(),
+        r#"{
+            "123456789012345678": {
+                "config": {"auto_leave":"On","repeat":true,"volume":0.5,"banned":[]},
+                "playlist": [{ "url":"https://youtu.be/a", "metadata":null }],
+                "autoplay": false
+            },
+            "987654321098765432": {
+                "config": {"auto_leave":"On","repeat":false,"volume":0.5,"banned":[]},
+                "playlist": []
+            }
+        }"#,
+    )
+    .expect("write fixture");
+
+    let guilds = Guilds::load(file.path()).expect("a stored boolean must still load");
+
+    assert_eq!(
+        guilds
+            .get(&serenity::all::GuildId::new(123456789012345678))
+            .expect("the first server must survive the load")
+            .config
+            .repeat,
+        RepeatMode::Song,
+        "`repeat: true` was repeating the song"
+    );
+
+    assert_eq!(
+        guilds
+            .get(&serenity::all::GuildId::new(987654321098765432))
+            .expect("the second server must survive the load")
+            .config
+            .repeat,
+        RepeatMode::Off,
+        "`repeat: false` was repeating nothing"
+    );
+
+    // And a server file written without the setting at all still loads.
+    let bare = tempfile::NamedTempFile::new().expect("temp file");
+    std::fs::write(
+        bare.path(),
+        r#"{
+            "123456789012345678": {
+                "config": {"auto_leave":"On","volume":0.5,"banned":[]},
+                "playlist": []
+            }
+        }"#,
+    )
+    .expect("write fixture");
+
+    assert_eq!(
+        Guilds::load(bare.path())
+            .expect("a server file without the setting must load")
+            .get(&serenity::all::GuildId::new(123456789012345678))
+            .expect("the server must survive the load")
+            .config
+            .repeat,
+        RepeatMode::Off,
+        "nothing repeats until someone asks for it"
     );
 }

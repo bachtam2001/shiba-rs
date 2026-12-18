@@ -141,13 +141,13 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
 }
 
 /// The non-bot members of the bot's channel, read from the cache: they are the people
-/// whose votes a skip needs.
+/// whose votes a skip needs, and whose requests [`removeabsent`] keeps.
 ///
 /// A voice state sent with `GUILD_CREATE` carries no member object, so the bot flag is
 /// taken from the cached member when there is one and from the cached user otherwise.
 /// A user nobody knows yet counts as a person, since dropping it would shrink the
 /// channel below what it really is.
-fn listeners(ctx: Context<'_>, channel: ChannelId, bot_id: UserId) -> HashSet<UserId> {
+pub(crate) fn listeners(ctx: Context<'_>, channel: ChannelId, bot_id: UserId) -> HashSet<UserId> {
     ctx.guild()
         .map(|guild| {
             guild

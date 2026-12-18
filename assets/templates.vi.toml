@@ -4,7 +4,7 @@
 #   "bot_voice_channel" là voice channel bot đang ở, hiển thị dạng mention
 #   "voice_channel"     là voice channel của người dùng
 #   "title"             là tên bài đang được phát / tạm dừng / dừng
-#   "volume"            là mức âm lượng, hiển thị bằng emoji số từ 0 tới 100
+#   "volume"            là mức âm lượng, hiển thị bằng emoji số từ 0 tới 200
 #   "autoleave_status"  là trạng thái tự động rời, `on`, `empty`, `silent` hay `off`
 #   "autoplay_status"   là trạng thái tự động phát tiếp, `on` hay `off`
 #   "playlist_length"   là độ dài hàng đợi của server
@@ -15,6 +15,8 @@
 #   "removed_number"    là số bài đã bị xoá, hiển thị bằng emoji số
 #   "from", "to"        là khoảng vị trí cần xoá
 #   "votes", "needed"   là số phiếu skip hiện tại và số phiếu cần có
+#   "repeat_status"     là chế độ lặp: `off`, `song` hay `queue`
+#   "title"             là tên bài sẽ được phát tiếp
 #   "query"             là tên bài mà người dùng vừa nhập vào, khi tìm lời không ra
 #   "length"            là số bài trong hàng đợi, khi một vị trí cần chuyển nằm ngoài
 #
@@ -72,3 +74,6 @@ grab_dm_closed = "Hộp tin nhắn riêng đang đóng nên gửi link không đ
 lyrics_not_found = "Không tìm thấy lời bài hát nào cho `{query}`."
 live_lyrics = "Đang phát trực tiếp nên không có lời bài hát đâu má... <:voli:784077759001526272>"
 lyrics_cut = "Lời bài hát dài quá nên chỉ gửi ba phần đầu thôi."
+next_up = "Tiếp theo: {title}"
+nothing_to_remove = "Hàng đợi không có bài nào để xoá cả."
+swap_success = "Đã đổi vị trí {from} và {to} trong hàng đợi."

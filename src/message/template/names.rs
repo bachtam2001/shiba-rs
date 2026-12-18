@@ -54,6 +54,9 @@ pub enum TemplateName {
     LyricsNotFound,
     LiveLyrics,
     LyricsCut,
+    NextUp,
+    NothingToRemove,
+    SwapSuccess,
 }
 
 impl TemplateName {
@@ -130,6 +133,9 @@ impl TemplateName {
             LyricsCut => Template::parse(
                 "The lyrics are longer than three messages, so only the first part is shown.",
             ),
+            NextUp => Template::parse("Next up: {title}"),
+            NothingToRemove => Template::parse("There was nothing in the queue to remove."),
+            SwapSuccess => Template::parse("Swapped {from} and {to} in the playlist."),
         }
     }
 }

@@ -36,6 +36,12 @@ toggle = "Cách tự động rời, xem chi tiết trong `/help autoleave`"
 short_description = "Phát lại bài đã phát ngay trước bài này."
 description = "Phát lại bài đã phát ngay trước bài đang nghe, trong 50 bài gần nhất của server. Bài đang nghe được xếp vào đầu hàng đợi, nên nó sẽ được phát lại khi hàng đợi tới lượt nó."
 
+[default.backward]
+short_description = "Lùi lại trong bài đang phát."
+description = "Lùi `seconds` giây trong bài đang phát, mặc định là 10 giây. Vị trí luôn nằm trong bài, nên không chạy quá đầu bài. Đang phát trực tiếp thì không tua được."
+[default.backward.parameters]
+seconds = "Số giây muốn lùi lại, mặc định 10 giây"
+
 [default.ban]
 short_description = "Ban một người."
 description = "Ban người chỉ định (`user`), sau đó người đó không dùng được lệnh nào nữa. Chỉ admin hoặc chủ bot mới dùng được."
@@ -45,6 +51,18 @@ user = "Người bị ban"
 [default.clear]
 short_description = "Xoá sạch hàng đợi."
 description = "Xoá sạch hàng đợi."
+
+[default.forward]
+short_description = "Tua tới trước trong bài đang phát."
+description = "Tới `seconds` giây trong bài đang phát, mặc định là 10 giây. Vị trí luôn nằm trong bài, nên không chạy quá cuối bài. Đang phát trực tiếp thì không tua được."
+[default.forward.parameters]
+seconds = "Số giây muốn tới trước, mặc định 10 giây"
+
+[default.history]
+short_description = "Xem mấy bài server đã phát, bài mới nhất trước."
+description = """Xem mấy bài server đã phát trong lần này, bài vừa phát nằm ở đầu, mỗi trang 10 bài. Đây chính là dãy bài mà `/back` đi ngược lại."""
+[default.history.parameters]
+page = "Trang muốn xem, trang đầu là mấy bài mới nhất"
 
 [default.grab]
 short_description = "Gửi bài đang phát vào tin nhắn riêng cho bạn."
@@ -88,6 +106,10 @@ description = "Chuyển bài đang ở vị trí `from` trong hàng đợi sang 
 from = "Vị trí bài hiện đang ở, đếm từ 1"
 to = "Vị trí muốn chuyển tới, đếm từ 1"
 
+[default.nextup]
+short_description = "Xem bài sẽ phát sau bài này."
+description = "Xem bài đầu tiên trong hàng đợi, tức bài sẽ được phát ngay sau bài đang phát."
+
 [default.pause]
 short_description = "Tạm dừng bài đang phát."
 description = "Tạm dừng bài đang phát. Gọi `/play` không có tham số để nghe tiếp."
@@ -126,12 +148,30 @@ description = """Xoá bớt bài khỏi hàng đợi, có hai cách:
 which = "Vị trí bài muốn xoá trong hàng đợi"
 to_which = "Tùy chọn, nếu có thì xoá hết bài từ `which` tới `to_which`"
 
+[default.removeabsent]
+short_description = "Xoá bài của mấy người đã ra khỏi voice channel."
+description = "Xoá hết bài trong hàng đợi do một người không còn ở voice channel của bot kêu. Bài không ai kêu cả -- bài lưu từ trước khi có trường này, hay bài autoplay chọn -- thì được giữ lại."
+
+[default.removelast]
+short_description = "Xoá bài cuối cùng trong hàng đợi."
+description = "Xoá bài cuối cùng trong hàng đợi, tức là bỏ bài vừa mới thêm vào sau cùng."
+
+[default.removedupes]
+short_description = "Xoá mấy bài trùng trong hàng đợi."
+description = "Xoá hết mấy bài có cùng một link đã xuất hiện trước đó trong hàng đợi, giữ lại bài đầu tiên của mỗi link."
+
+[default.removeuser]
+short_description = "Xoá hết bài một người đã kêu."
+description = "Xoá hết bài trong hàng đợi do `user` kêu. Bài không ai kêu cả -- bài lưu từ trước khi có trường này, hay bài autoplay chọn -- thì được giữ lại."
+[default.removeuser.parameters]
+user = "Người có mấy bài bị xoá khỏi hàng đợi"
+
 [default.repeat]
-short_description = "Bật hoặc tắt lặp lại bài."
-description = """Bật (`on`) hoặc tắt (`off`) lặp lại bài. Khi bật, Shiba phát lại đúng bài đang phát.
-Không nhập gì thì đảo ngược trạng thái hiện tại của server, giống `>loop` ngày trước."""
+short_description = "Chọn chế độ lặp lại: bài, cả hàng đợi, hay tắt."
+description = """Chọn chế độ lặp lại: `song` là phát lại đúng bài đang phát, `queue` là mỗi bài vừa phát xong được xếp lại cuối hàng đợi nên hàng đợi không bao giờ hết, và `off` là hết bài thì dừng.
+Không nhập gì thì đảo ngược trạng thái hiện tại của server, giống `>loop` ngày trước: `song` thành `off` và ngược lại."""
 [default.repeat.parameters]
-toggle = "`on` hay `off` để bật hoặc tắt lặp lại; không nhập gì thì đảo ngược trạng thái đang có"
+mode = "`off`, `song` hay `queue`; không nhập gì thì đảo ngược trạng thái đang có"
 
 [default.replay]
 short_description = "Nghe lại bài đang phát từ đầu."
@@ -142,6 +182,13 @@ short_description = "Tua bài đang phát tới một thời điểm."
 description = "Nếu đang có bài được phát hoặc bị tạm dừng, tua tới đúng `time` giây. Giới hạn của `time` là `seek_limit` giây trong `config.toml`."
 [default.seek.parameters]
 time = "Thời điểm muốn tua, tính bằng giây"
+
+[default.swap]
+short_description = "Đổi chỗ hai bài trong hàng đợi."
+description = "Đổi chỗ hai bài ở vị trí `from` và `to` trong hàng đợi, đếm từ 1. Cả hai vị trí phải nằm trong hàng đợi; mấy bài khác giữ nguyên chỗ."
+[default.swap.parameters]
+from = "Vị trí bài thứ nhất, đếm từ 1"
+to = "Vị trí bài thứ hai, đếm từ 1"
 
 [default.shuffle]
 short_description = "Xáo hàng đợi lại."
@@ -169,6 +216,6 @@ user = "Người được bỏ ban"
 
 [default.volume]
 short_description = "Chỉnh âm lượng."
-description = "Chỉnh âm lượng về `value`, từ 0 (tắt tiếng) tới 100. Âm lượng dùng chung cho cả server. Không nhập `value` thì bot báo âm lượng hiện tại."
+description = "Chỉnh âm lượng về `value`, từ 0 (tắt tiếng) tới 200. Trên 100 là to hơn cả bài gốc. Âm lượng dùng chung cho cả server. Không nhập `value` thì bot báo âm lượng hiện tại."
 [default.volume.parameters]
-value = "Mức âm lượng, từ 0 tới 100"
+value = "Mức âm lượng, từ 0 tới 200"

@@ -16,7 +16,7 @@ use crate::{
     models::{
         alias::Context,
         error::CommandError,
-        guild::{Guilds, data::push_history},
+        guild::{Guilds, data::push_history, repeat::RepeatMode},
         playing::Playing,
     },
     player::idle::IdleLeaves,
@@ -25,7 +25,7 @@ use crate::{
 use serenity::all::GuildId;
 use songbird::{Call, Event, TrackEvent, input::Input, tracks::Track};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
 };
 use tokio::sync::{Mutex, RwLock};
@@ -109,53 +109,51 @@ async fn spawn_playback(
 /// the event handler. In that order: repeat beats autoplay, and autoplay beats auto-leave.
 #[instrument(name = "advance", skip_all, fields(guild = %ctx.guild_id))]
 pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeDl) {
-    let mut guild_data = ctx.data.entry(ctx.guild_id).or_default();
-    let repeat = guild_data.config.repeat;
-    let auto_leave = guild_data.config.auto_leave;
-    let autoplay = guild_data.config.autoplay;
-    let next = if repeat {
-        None
-    } else {
-        guild_data.playlist.pop_front()
+    // One guard does every change the ending makes to the queue and the history, and is
+    // dropped before anything is awaited.
+    let (outcome, auto_leave, autoplay, recent) = {
+        let mut guild_data = ctx.data.entry(ctx.guild_id).or_default();
+
+        let outcome = guild_data.after_end(&current);
+        let auto_leave = guild_data.config.auto_leave;
+        let autoplay = guild_data.config.autoplay;
+
+        // Autoplay compares a mix against what has been played. The ids are read under
+        // this guard, which is dropped before anything is awaited.
+        let recent = if autoplay {
+            autoplay::recent_ids(guild_data.history.iter())
+        } else {
+            HashSet::new()
+        };
+
+        (outcome, auto_leave, autoplay, recent)
     };
 
-    // A song that ended is remembered, before the next one starts, so `/back` can go
-    // back to it and so autoplay does not play it again. Repeating is not an ending: the
-    // same song plays again.
-    if !repeat {
-        push_history(&mut guild_data.history, current.clone());
-    }
-
-    // Autoplay compares a mix against what has been played. The ids are read under this
-    // guard, which is dropped before anything is awaited.
-    let recent = if autoplay {
-        autoplay::recent_ids(guild_data.history.iter())
-    } else {
-        HashSet::new()
-    };
-    drop(guild_data);
-
-    // Only a real advance empties a slot in the queue; repeating leaves it as it was.
-    if !repeat {
+    // Only a real advance changes the queue; repeating leaves it as it was.
+    if !matches!(outcome, AfterEnd::Replay(_)) {
         crate::db::persist_pool(&ctx.db, &ctx.data, ctx.guild_id).await;
     }
 
     // The returned metadata is discarded: there is no reply to render on an
     // autonomous advance.
-    if repeat {
-        tracing::info!("repeating current track");
-        if let Err(err) = play_track(ctx, call, current).await {
-            tracing::warn!(error = %err, "failed to repeat track");
+    match outcome {
+        // Repeating is not an ending: the same song plays again, and it is not remembered
+        // as played.
+        AfterEnd::Replay(track) => {
+            tracing::info!("repeating current track");
+            if let Err(err) = play_track(ctx, call, track).await {
+                tracing::warn!(error = %err, "failed to repeat track");
+            }
+            return;
         }
-        return;
-    }
-
-    if let Some(next) = next {
-        tracing::info!(url = next.url(), "advancing to next track");
-        if let Err(err) = play_track(ctx, call, next).await {
-            tracing::warn!(error = %err, "failed to advance to next track");
+        AfterEnd::Next(next) => {
+            tracing::info!(url = next.url(), "advancing to next track");
+            if let Err(err) = play_track(ctx, call, next).await {
+                tracing::warn!(error = %err, "failed to advance to next track");
+            }
+            return;
         }
-        return;
+        AfterEnd::Nothing => (),
     }
 
     // An empty queue is not the end while autoplay is on: the next song comes from the mix
@@ -193,6 +191,60 @@ pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeD
         // channel, so it stays; neither does a server with a game running.
         tracing::info!("queue empty; waiting out the idle time before leaving");
         ctx.idle.schedule(&ctx, call, current.is_live()).await;
+    }
+}
+
+/// What a finished song leaves behind: a song to play, or nothing to play.
+#[derive(Debug)]
+pub enum AfterEnd {
+    /// The song that just ended plays again.
+    Replay(YouTubeDl),
+    /// The next song of the queue plays.
+    Next(YouTubeDl),
+    /// Nothing is left in the queue.
+    Nothing,
+}
+
+/// The queue and the history after a track ends, and what plays next.
+///
+/// Repeating a song is not an ending, so nothing is remembered as played and the queue is
+/// left alone. Repeating the whole queue is: the song that ended goes back to the end of
+/// the queue, and when nothing else is queued it plays again straight away.
+///
+/// Pure, over the raw [`VecDeque`], so it can be tested without a runtime: the
+/// [`Playlist`](crate::models::playlist::Playlist) wrapper runs this and primes whatever
+/// lands at the front.
+pub fn after_end(
+    mode: RepeatMode,
+    queue: &mut VecDeque<YouTubeDl>,
+    current: &YouTubeDl,
+    history: &mut VecDeque<YouTubeDl>,
+) -> AfterEnd {
+    if mode == RepeatMode::Song {
+        return AfterEnd::Replay(current.clone());
+    }
+
+    // A song that ended is remembered, before the next one starts, so `/back` can go back
+    // to it and so autoplay does not play it again.
+    push_history(history, current.clone());
+
+    let next = queue.pop_front();
+
+    if mode == RepeatMode::Queue {
+        // The whole queue turns over: the song that ended goes to the back, so it plays
+        // again once every other song has.
+        queue.push_back(current.clone());
+
+        // Nothing else was queued, so the song that ended is all there is left.
+        return match next {
+            Some(next) => AfterEnd::Next(next),
+            None => AfterEnd::Replay(current.clone()),
+        };
+    }
+
+    match next {
+        Some(next) => AfterEnd::Next(next),
+        None => AfterEnd::Nothing,
     }
 }
 
@@ -238,5 +290,111 @@ impl TryFrom<Context<'_>> for PlayContext {
             games: value.data().games.clone(),
             idle: value.data().idle.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AfterEnd, after_end};
+    use crate::{models::guild::repeat::RepeatMode, ytdl::YouTubeDl};
+    use std::collections::VecDeque;
+
+    fn track(name: &str) -> YouTubeDl {
+        YouTubeDl::new(format!("https://youtu.be/{name}"))
+    }
+
+    fn urls(queue: &VecDeque<YouTubeDl>) -> Vec<String> {
+        queue
+            .iter()
+            .map(YouTubeDl::url)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Repeating a song is not an ending: it is not remembered as played, and the queue
+    /// keeps what was in it for the next song.
+    #[test]
+    fn repeating_a_song_leaves_the_queue_and_history_alone() {
+        let current = track("now");
+        let mut queue = VecDeque::from([track("next")]);
+        let mut history = VecDeque::new();
+
+        let outcome = after_end(RepeatMode::Song, &mut queue, &current, &mut history);
+
+        assert!(
+            matches!(outcome, AfterEnd::Replay(_)),
+            "the same song plays again"
+        );
+        assert_eq!(urls(&queue), vec!["https://youtu.be/next"]);
+        assert!(history.is_empty(), "a repeated song was not played");
+    }
+
+    /// Repeating the whole queue turns the queue over: the song that ended is what comes
+    /// back in, at the end, behind everything still queued.
+    #[test]
+    fn repeating_the_queue_puts_the_finished_song_at_the_end() {
+        let current = track("now");
+        let mut queue = VecDeque::from([track("next"), track("after")]);
+        let mut history = VecDeque::new();
+
+        let outcome = after_end(RepeatMode::Queue, &mut queue, &current, &mut history);
+
+        match outcome {
+            AfterEnd::Next(next) => assert_eq!(next.url(), "https://youtu.be/next"),
+            other => panic!("expected the queued song, got {other:?}"),
+        }
+        assert_eq!(
+            urls(&queue),
+            vec!["https://youtu.be/after", "https://youtu.be/now"],
+            "the finished song is back at the end"
+        );
+    }
+
+    /// Repeating the whole queue over an empty queue means the song that ended is all
+    /// there is, so it plays again rather than ending the session.
+    #[test]
+    fn repeating_the_queue_over_an_empty_queue_replays_the_song() {
+        let current = track("now");
+        let mut queue = VecDeque::<YouTubeDl>::new();
+        let mut history = VecDeque::new();
+
+        let outcome = after_end(RepeatMode::Queue, &mut queue, &current, &mut history);
+
+        assert!(
+            matches!(outcome, AfterEnd::Replay(_)),
+            "the only song there is plays again"
+        );
+        assert_eq!(
+            urls(&queue),
+            vec!["https://youtu.be/now"],
+            "it is back in the queue"
+        );
+    }
+
+    /// With nothing repeating, the song that ended is remembered and the next queued one
+    /// plays; an empty queue is left empty.
+    #[test]
+    fn with_nothing_repeating_the_next_song_plays() {
+        let current = track("now");
+        let mut queue = VecDeque::from([track("next")]);
+        let mut history = VecDeque::new();
+
+        let outcome = after_end(RepeatMode::Off, &mut queue, &current, &mut history);
+
+        match outcome {
+            AfterEnd::Next(next) => assert_eq!(next.url(), "https://youtu.be/next"),
+            other => panic!("expected the queued song, got {other:?}"),
+        }
+        assert!(queue.is_empty(), "the queue lost the song that plays");
+        assert_eq!(
+            history.iter().map(YouTubeDl::url).collect::<Vec<_>>(),
+            vec!["https://youtu.be/now"],
+            "the finished song is remembered"
+        );
+
+        match after_end(RepeatMode::Off, &mut queue, &current, &mut history) {
+            AfterEnd::Nothing => (),
+            other => panic!("expected nothing left to play, got {other:?}"),
+        }
     }
 }

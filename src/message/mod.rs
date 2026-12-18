@@ -1,5 +1,8 @@
 use crate::{
-    models::{alias::Context, autoleave::AutoleaveType, guild::volume::GuildVolume},
+    models::{
+        alias::Context, autoleave::AutoleaveType, guild::repeat::RepeatMode,
+        guild::volume::GuildVolume,
+    },
     utils::misc::ToEmoji,
 };
 use serenity::{
@@ -89,7 +92,8 @@ pub enum TurtoMessageKind<'a> {
     },
     BannedUserResponse,
     Shuffle,
-    SetRepeat(bool),
+    /// `/repeat` set what repeats: nothing, the song, or the whole queue.
+    SetRepeat(RepeatMode),
     SetAutoplay(bool),
     EmptyPlaylist,
     InvalidPlaylistPage {
@@ -135,6 +139,17 @@ pub enum TurtoMessageKind<'a> {
     LiveLyrics,
     /// The lyrics ran past the embeds that were posted, so the rest was left out.
     LyricsCut,
+    /// `/nextup` names the song that plays after the one that is playing.
+    NextUp {
+        title: &'a str,
+    },
+    /// A queue edit found nothing to take out of the queue.
+    NothingToRemove,
+    /// `/swap` traded two places in the queue.
+    SwapSuccess {
+        from: usize,
+        to: usize,
+    },
 }
 
 impl Display for TurtoMessage<'_> {
@@ -227,8 +242,9 @@ impl Display for TurtoMessage<'_> {
             BannedUserResponse => render!(BannedUserRepsonse),
             Shuffle => render!(Shuffle),
             SetRepeat(repeat) => match repeat {
-                true => render!(ToggleRepeat, ("repeat_status", "✅")),
-                false => render!(ToggleRepeat, ("repeat_status", "❎")),
+                RepeatMode::Off => render!(ToggleRepeat, ("repeat_status", "off")),
+                RepeatMode::Song => render!(ToggleRepeat, ("repeat_status", "song")),
+                RepeatMode::Queue => render!(ToggleRepeat, ("repeat_status", "queue")),
             },
             SetAutoplay(autoplay) => match autoplay {
                 true => render!(ToggleAutoplay, ("autoplay_status", "on")),
@@ -253,6 +269,9 @@ impl Display for TurtoMessage<'_> {
             LyricsNotFound { query } => render!(LyricsNotFound, ("query", query)),
             LiveLyrics => render!(LiveLyrics),
             LyricsCut => render!(LyricsCut),
+            NextUp { title } => render!(NextUp, title),
+            NothingToRemove => render!(NothingToRemove),
+            SwapSuccess { from, to } => render!(SwapSuccess, from, to),
         }
     }
 }

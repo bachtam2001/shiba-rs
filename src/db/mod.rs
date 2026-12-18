@@ -267,6 +267,7 @@ mod tests {
     use super::*;
     use crate::models::autoleave::AutoleaveType;
     use crate::models::guild::config::GuildConfig;
+    use crate::models::guild::repeat::RepeatMode;
     use crate::models::guild::volume::GuildVolume;
     use crate::models::playlist::Playlist;
     use crate::ytdl::YouTubeDl;
@@ -284,7 +285,7 @@ mod tests {
         GuildData {
             config: GuildConfig {
                 auto_leave: AutoleaveType::On,
-                repeat: true,
+                repeat: RepeatMode::Song,
                 autoplay: false,
                 volume: GuildVolume::try_from(0.42_f32).expect("a volume in range"),
                 banned: HashSet::from([UserId::new(111111111111111111)]),
@@ -364,7 +365,11 @@ mod tests {
             .get(&id)
             .expect("the server must survive a save and a load");
 
-        assert!(entry.config.repeat, "the settings must survive");
+        assert_eq!(
+            entry.config.repeat,
+            RepeatMode::Song,
+            "the settings must survive"
+        );
         assert_eq!(*entry.config.volume, 0.42, "the volume must survive");
         assert_eq!(
             entry.config.banned,

@@ -8,7 +8,7 @@ use tracing::{Span, instrument};
 
 #[turto_command(
     short = "Adjust the volume",
-    long = "Adjust the volume to `value`, which can range from 0 (mute) to 100. The volume setting is shared across the entire server."
+    long = "Adjust the volume to `value`, which can range from 0 (mute) to 200. The volume setting is shared across the entire server."
 )]
 #[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
@@ -19,9 +19,9 @@ use tracing::{Span, instrument};
 )]
 pub async fn volume(
     ctx: Context<'_>,
-    #[description = "The value of volume, range from 0 to 100"]
+    #[description = "The value of volume, range from 0 to 200"]
     #[min = 0]
-    #[max = 100]
+    #[max = 200]
     value: Option<usize>,
 ) -> Result<(), CommandError> {
     tracing::info!("invoked");

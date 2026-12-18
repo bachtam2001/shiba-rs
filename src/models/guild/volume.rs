@@ -2,7 +2,8 @@ use crate::{models::error::CommandError, utils::misc::ToEmoji};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::ops::Deref;
 
-/// A playback volume, always within `0.0..=1.0`.
+/// A playback volume, always within `0.0..=2.0` -- `200` on the command, since anything
+/// above `100` is louder than the source is.
 ///
 /// The range is the invariant: every way of building one -- [`TryFrom`] for command
 /// input, [`Deserialize`] for stored data -- goes through a check, and nothing hands
@@ -17,8 +18,8 @@ impl Default for GuildVolume {
 }
 
 /// Read-only: no `DerefMut`, since `&mut f32` would let any caller store a value
-/// outside `0.0..=1.0` and bypass the [`TryFrom`] range check that is this
-/// newtype's whole purpose.
+/// outside `0.0..=2.0` and bypass the [`TryFrom`] range check that is this newtype's
+/// whole purpose.
 impl Deref for GuildVolume {
     type Target = f32;
     fn deref(&self) -> &Self::Target {
@@ -26,7 +27,7 @@ impl Deref for GuildVolume {
     }
 }
 
-/// Read a stored volume, **clamping** anything outside `0.0..=1.0` instead of failing.
+/// Read a stored volume, **clamping** anything outside `0.0..=2.0` instead of failing.
 ///
 /// Deliberately lenient, unlike [`TryFrom<f32>`]: a hand-edited or corrupted volume in
 /// `guilds.json` would otherwise fail the whole file's deserialization, and the loader
@@ -44,7 +45,7 @@ impl<'de> Deserialize<'de> for GuildVolume {
         let value = if raw.is_nan() {
             *Self::default()
         } else {
-            raw.clamp(0.0_f32, 1.0_f32)
+            raw.clamp(0.0_f32, MAX)
         };
         // `!=` is true for NaN too, so a NaN is reported rather than passing silently.
         if value != raw {
@@ -59,7 +60,7 @@ impl<'de> Deserialize<'de> for GuildVolume {
 impl TryFrom<f32> for GuildVolume {
     type Error = VolumeError;
     fn try_from(value: f32) -> Result<Self, Self::Error> {
-        if !(0.0_f32..=1.0_f32).contains(&value) {
+        if !(0.0_f32..=MAX).contains(&value) {
             return Err(VolumeError::OutOfRange);
         }
         Ok(GuildVolume(value))
@@ -69,7 +70,7 @@ impl TryFrom<f32> for GuildVolume {
 impl TryFrom<usize> for GuildVolume {
     type Error = VolumeError;
     fn try_from(value: usize) -> Result<Self, Self::Error> {
-        if !(0_usize..=100_usize).contains(&value) {
+        if !(0_usize..=MAX_COMMAND).contains(&value) {
             return Err(VolumeError::OutOfRange);
         }
         let vf = (value as f32) / 100.0_f32;
@@ -90,9 +91,15 @@ impl ToEmoji for GuildVolume {
     }
 }
 
+/// The loudest volume, `200` on the command, `2.0` in playback.
+const MAX: f32 = 2.0_f32;
+
+/// The loudest `value` a command may ask for.
+const MAX_COMMAND: usize = 200_usize;
+
 #[derive(Debug, thiserror::Error)]
 pub enum VolumeError {
-    #[error("volume should be between 0.0 ~ 1.0")]
+    #[error("volume should be between 0 and 200")]
     OutOfRange,
 }
 
@@ -100,7 +107,7 @@ impl From<VolumeError> for CommandError {
     fn from(value: VolumeError) -> Self {
         match value {
             VolumeError::OutOfRange => CommandError::InvalidOperation {
-                cause: "volume should be between 0.0 ~ 1.0",
+                cause: "volume should be between 0 and 200",
             },
         }
     }
@@ -125,7 +132,7 @@ mod test {
     /// songbird with a volume it never validated.
     #[test]
     fn a_stored_volume_out_of_range_is_clamped() {
-        assert_eq!(*de("500.0"), 1.0);
+        assert_eq!(*de("500.0"), 2.0);
         assert_eq!(*de("-0.5"), 0.0);
     }
 
