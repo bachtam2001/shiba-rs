@@ -6,14 +6,15 @@ use crate::{
     utils::{
         create_playing_embed,
         guild::{GuildUtil, VoiceChannelState},
-        join_voice_channel, turto_say,
+        join_voice_channel,
+        queue::{QueueType, enqueue},
+        turto_say,
     },
-    ytdl::YouTubeDl,
+    ytdl::{YouTubeDl, YouTubeDlError, query::resolve},
 };
 use poise::CreateReply;
 use songbird::tracks::PlayMode;
 use tracing::{Span, instrument};
-use url::Url;
 
 #[turto_command(
     short = "Start playback.",
@@ -69,14 +70,39 @@ pub async fn play(
     let data = ctx.data();
 
     if let Some(query) = query {
-        // If a valid url is provided then play the url
-        if Url::parse(&query).is_err() {
-            turto_say(ctx, InvalidUrl(None)).await?;
+        // A song name is searched for, so the reply is deferred before the lookup.
+        ctx.defer().await?;
+
+        let Some(url) = resolve(&query).await.map_err(YouTubeDlError::from)? else {
+            turto_say(ctx, InvalidUrl(Some(&query))).await?;
+            return Ok(());
+        };
+
+        // With a song playing (or paused), the new one joins the end of the queue
+        // instead of interrupting it. Clone the handle out: `playing` is one map shared
+        // by every guild, and the read lock must not be held across the `get_info`
+        // round-trip.
+        let track = data
+            .playing
+            .read()
+            .await
+            .get(&guild_id)
+            .map(|playing| playing.track_handle.clone());
+
+        let is_playing = match track {
+            Some(handle) => matches!(
+                handle.get_info().await.map(|info| info.playing),
+                Ok(PlayMode::Play | PlayMode::Pause)
+            ),
+            None => false,
+        };
+
+        if is_playing {
+            enqueue(ctx, url, QueueType::Back).await?;
             return Ok(());
         }
 
-        ctx.defer().await?;
-        let ytdlfile = YouTubeDl::new(query);
+        let ytdlfile = YouTubeDl::new(url);
         let meta = player::play_track(PlayContext::try_from(ctx)?, call, ytdlfile).await?;
 
         tracing::info!("play success");

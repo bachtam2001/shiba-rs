@@ -6,6 +6,7 @@ use crate::{
         error::CommandError,
         queue_item::{QueueItem, QueueItemKind},
     },
+    ytdl::{YouTubeDlError, query::resolve},
 };
 use std::mem::replace;
 use url::Url;
@@ -15,16 +16,24 @@ pub enum QueueType {
     Back,
 }
 
+/// Queue `query`, which is a link or a song name to search for. The reply is deferred
+/// before the lookup, since a search takes seconds.
 pub async fn enqueue(
     ctx: Context<'_>,
     query: String,
     queue_type: QueueType,
 ) -> Result<(), CommandError> {
-    let Ok(parsed) = Url::parse(&query) else {
-        turto_say(ctx, InvalidUrl(None)).await?;
+    ctx.defer().await?;
+
+    let parsed = resolve(&query)
+        .await
+        .map_err(YouTubeDlError::from)?
+        .and_then(|url| Url::parse(&url).ok());
+
+    let Some(parsed) = parsed else {
+        turto_say(ctx, InvalidUrl(Some(&query))).await?;
         return Ok(());
     };
-    ctx.defer().await?;
 
     let queue_item = QueueItem::new(parsed);
 

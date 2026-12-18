@@ -11,6 +11,7 @@ mod cookies;
 mod direct;
 mod hls;
 pub mod playlist;
+pub mod query;
 pub mod sidecar;
 mod source;
 mod tail;
