@@ -305,6 +305,9 @@ async fn play_rounds(
         .await?;
 
         let winner = wait_for_guess(ctx, guesses, &title, artist.as_deref()).await;
+        // The clip ends with the round: it must not play on through the reveal, or run
+        // to its end after the game and wake autoplay.
+        end_clip(ctx, guild_id).await;
 
         if let Some(winner) = &winner {
             score(ctx, guild_id, winner.user, 1).await;
@@ -491,6 +494,18 @@ pub fn command() -> Command {
     }
 
     command
+}
+
+/// Stop the round's clip the way `/stop` does: the playing entry is taken out (guard
+/// released in the same statement) and its track stopped. A stopped track never
+/// advances the queue, so nothing plays after it.
+async fn end_clip(ctx: Context<'_>, guild_id: serenity::all::GuildId) {
+    let removed = ctx.data().playing.write().await.remove(&guild_id);
+    if let Some(playing) = removed
+        && let Err(error) = playing.track_handle.stop()
+    {
+        warn!(error = ?error, "the round's clip did not stop");
+    }
 }
 
 #[cfg(test)]
