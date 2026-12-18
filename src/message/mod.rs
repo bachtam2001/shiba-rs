@@ -96,6 +96,13 @@ pub enum TurtoMessageKind<'a> {
         needed: usize,
     },
     AlreadyVoted,
+    /// The marker a live source is shown under: it has no title, no length and no
+    /// position, so there is nothing else to report.
+    Live,
+    /// A live source was asked for and ffmpeg is not on PATH.
+    NoFfmpeg,
+    /// `/seek` on a live source.
+    LiveSeek,
 }
 
 impl Display for TurtoMessage<'_> {
@@ -197,6 +204,9 @@ impl Display for TurtoMessage<'_> {
             }
             SkipVote { votes, needed } => render!(SkipVote, votes, needed),
             AlreadyVoted => render!(AlreadyVoted),
+            Live => render!(Live),
+            NoFfmpeg => render!(NoFfmpeg),
+            LiveSeek => render!(LiveSeek),
         }
     }
 }

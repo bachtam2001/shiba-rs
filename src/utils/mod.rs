@@ -4,7 +4,7 @@ use crate::{
         TurtoMessageKind::{self, Join},
     },
     models::{alias::Context, error::CommandError, playing::PlayState},
-    ytdl::YouTubeDlMetadata,
+    ytdl::{YouTubeDlMetadata, live},
 };
 use poise::ReplyHandle;
 use reqwest::Client;
@@ -95,7 +95,11 @@ pub fn create_playing_embed(
     if let Some(webpage_url) = ytdl_data.webpage_url.as_deref() {
         embed = embed.url(webpage_url);
     }
-    if let Some(title) = ytdl_data.title.as_deref() {
+    // A live source has no state to report: it is neither paused nor finished, and it has
+    // no length, so it is shown as what it is.
+    if live::is_live(ytdl_data) {
+        embed = embed.title(TurtoMessage::new(ctx, TurtoMessageKind::Live).to_string());
+    } else if let Some(title) = ytdl_data.title.as_deref() {
         match play_mode {
             Some(play_mode) => {
                 let kind = match play_mode {

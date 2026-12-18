@@ -14,7 +14,7 @@ use tracing::{Span, instrument};
             - `silent`: turto will leave when no nothing is playing\n\
             - `off`: turto won't leave automatically"
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, aliases("247"))]
 #[instrument(
     name = "autoleave",
     skip_all,

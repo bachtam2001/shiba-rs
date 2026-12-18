@@ -42,6 +42,9 @@ pub enum TemplateName {
     InvalidRemoveRange,
     SkipVote,
     AlreadyVoted,
+    Live,
+    NoFfmpeg,
+    LiveSeek,
 }
 
 impl TemplateName {
@@ -96,6 +99,9 @@ impl TemplateName {
             }
             SkipVote => Template::parse("Đã vote skip, số vote hiện tại: **{votes}/{needed}**"),
             AlreadyVoted => Template::parse("Bạn đã vote skip bài hát này rồi."),
+            Live => Template::parse("🔴 LIVE"),
+            NoFfmpeg => Template::parse("Live playback needs ffmpeg installed."),
+            LiveSeek => Template::parse("This is a live stream, so there is nothing to seek."),
         }
     }
 }

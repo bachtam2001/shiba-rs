@@ -111,6 +111,10 @@ rồi đổi tên file đó thành `guilds.json.imported`; lần sau chỉ đọ
 
 Cần Rust từ bản `1.88` trở lên và CMake.
 
+Phát trực tiếp (YouTube live, kênh radio `.m3u8` kiểu VOV) thì cần thêm `ffmpeg` nằm trong `PATH`. Mấy bài
+thông thường không cần — chỉ có live mới qua `ffmpeg`. Không có `ffmpeg` thì `/play` một link live báo
+`Muốn phát trực tiếp thì cần cài ffmpeg.` và bài đó không vào hàng đợi.
+
 ```shell
 cargo build --release
 ```

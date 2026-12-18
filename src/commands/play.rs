@@ -2,7 +2,9 @@
 #![allow(unreachable_code)]
 
 use crate::{
-    message::TurtoMessageKind::{DifferentVoiceChannel, InvalidUrl, UserNotInVoiceChannel},
+    message::TurtoMessageKind::{
+        DifferentVoiceChannel, InvalidUrl, NoFfmpeg, UserNotInVoiceChannel,
+    },
     models::{alias::Context, error::CommandError, playing::PlayState},
     player::{self, PlayContext},
     turto_command,
@@ -13,7 +15,7 @@ use crate::{
         queue::{QueueType, enqueue},
         turto_say,
     },
-    ytdl::{YouTubeDl, YouTubeDlError, query::resolve},
+    ytdl::{YouTubeDl, YouTubeDlError, live, query::resolve},
 };
 use poise::CreateReply;
 use songbird::tracks::PlayMode;
@@ -107,7 +109,16 @@ pub async fn play(
         }
 
         let ytdlfile = YouTubeDl::new(url).requested_by(ctx.author().id);
-        let meta = player::play_track(PlayContext::try_from(ctx)?, call, ytdlfile).await?;
+
+        // A live source is decoded by ffmpeg, and the only useful reply about that is
+        // before anything starts: check it against the metadata the extract already has.
+        let meta = ytdlfile.fetch_metadata().await?;
+        if live::is_live(&meta) && !live::ffmpeg_available() {
+            turto_say(ctx, NoFfmpeg).await?;
+            return Ok(());
+        }
+
+        player::play_track(PlayContext::try_from(ctx)?, call, ytdlfile).await?;
 
         tracing::info!("play success");
 

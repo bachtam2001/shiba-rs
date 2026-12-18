@@ -1,6 +1,6 @@
 use crate::{
     message::{
-        TurtoMessage,
+        TurtoMessage, TurtoMessageKind,
         TurtoMessageKind::{EmptyPlaylist, InvalidPlaylistPage},
     },
     models::{alias::Context, error::CommandError, playlist::Playlist},
@@ -45,6 +45,8 @@ pub async fn playlist(
     tracing::info!("invoked");
 
     let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
+    // A live item has no title worth showing, so the queue lists it as what it is.
+    let live_label = TurtoMessage::new(ctx, TurtoMessageKind::Live).to_string();
     let guild_data = ctx.data().guilds.entry(guild_id).or_default();
     let total_pages = playlist_page_len(&guild_data.playlist);
 
@@ -57,7 +59,7 @@ pub async fn playlist(
     if let Some(page) = page {
         tracing::info!("show playlist page");
 
-        let playlist_str = generate_playlist_str(&guild_data.playlist, page);
+        let playlist_str = generate_playlist_str(&guild_data.playlist, page, &live_label);
         let response = if playlist_str.is_empty() {
             TurtoMessage::new(ctx, InvalidPlaylistPage { total_pages }).to_string()
         } else {
@@ -74,7 +76,7 @@ pub async fn playlist(
         tracing::info!(item = guild_data.playlist.len(), "show playlist");
 
         // directly display if the playlist has less than 1 page
-        let response = generate_playlist_str(&guild_data.playlist, 1);
+        let response = generate_playlist_str(&guild_data.playlist, 1, &live_label);
         drop(guild_data);
 
         ctx.say(response).await?;
@@ -196,7 +198,7 @@ pub async fn playlist(
 
                             let guild_data = ctx.data().guilds.entry(guild_id).or_default();
                             let response_content =
-                                generate_playlist_str(&guild_data.playlist, page);
+                                generate_playlist_str(&guild_data.playlist, page, &live_label);
                             drop(guild_data);
 
                             tracing::info!(selected = page, "page selected");
@@ -238,12 +240,16 @@ pub async fn playlist(
     }
 }
 
-fn generate_playlist_str(playlist: &Playlist, page_index: usize) -> String {
+fn generate_playlist_str(playlist: &Playlist, page_index: usize, live_label: &str) -> String {
     let mut res = String::new();
     for (index, item) in page_with_indices(playlist, page_index) {
         res.push_str(&index.to_string());
         res.push_str(". ");
-        res.push_str(item.title().unwrap_or_default());
+        res.push_str(if item.is_live() {
+            live_label
+        } else {
+            item.title().unwrap_or_default()
+        });
         res.push('\n');
     }
     res

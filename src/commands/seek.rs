@@ -1,7 +1,7 @@
 use crate::{
     message::TurtoMessageKind::{
-        BotNotInVoiceChannel, DifferentVoiceChannel, InvalidSeek, NotPlaying, SeekNotAllow,
-        SeekNotLongEnough, SeekSuccess,
+        BotNotInVoiceChannel, DifferentVoiceChannel, InvalidSeek, LiveSeek, NotPlaying,
+        SeekNotAllow, SeekNotLongEnough, SeekSuccess,
     },
     models::{alias::Context, error::CommandError},
     turto_command,
@@ -9,6 +9,7 @@ use crate::{
         guild::{GuildUtil, VoiceChannelState},
         turto_say,
     },
+    ytdl::live,
 };
 use songbird::tracks::PlayMode;
 use std::time::Duration;
@@ -76,6 +77,13 @@ pub async fn seek(
         turto_say(ctx, NotPlaying).await?;
         return Ok(());
     };
+
+    // A live stream has no length and no position, so there is nothing to seek to.
+    let meta = ytdlfile.fetch_metadata().await?;
+    if live::is_live(&meta) {
+        turto_say(ctx, LiveSeek).await?;
+        return Ok(());
+    }
 
     if let Ok(track_state) = track_handle.get_info().await {
         if track_state.playing == PlayMode::Stop || track_state.playing == PlayMode::End {

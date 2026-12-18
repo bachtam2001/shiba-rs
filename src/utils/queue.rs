@@ -1,13 +1,13 @@
 use super::turto_say;
 use crate::{
-    message::TurtoMessageKind::{InvalidUrl, Queue},
+    message::TurtoMessageKind::{InvalidUrl, NoFfmpeg, Queue},
     models::{
         alias::Context,
         error::CommandError,
         playlist::Playlist,
         queue_item::{QueueItem, QueueItemKind},
     },
-    ytdl::{YouTubeDlError, query::resolve},
+    ytdl::{YouTubeDlError, live, query::resolve},
 };
 use std::mem::replace;
 use url::Url;
@@ -47,12 +47,16 @@ pub async fn enqueue(
         QueueItemKind::Single(playlist_item) => {
             let playlist_item = playlist_item.requested_by(ctx.author().id);
 
-            let title = playlist_item
-                .fetch_metadata()
-                .await?
-                .title
-                .clone()
-                .unwrap_or_default();
+            let metadata = playlist_item.fetch_metadata().await?;
+
+            // A live source is only playable through ffmpeg, so queueing one without it
+            // would fail later, with nobody left to tell.
+            if live::is_live(&metadata) && !live::ffmpeg_available() {
+                turto_say(ctx, NoFfmpeg).await?;
+                return Ok(());
+            }
+
+            let title = metadata.title.clone().unwrap_or_default();
 
             let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
             let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();

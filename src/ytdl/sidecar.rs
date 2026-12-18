@@ -317,6 +317,17 @@ impl fmt::Debug for ExtractResponse {
 /// that never turns a successful extraction into an error.
 #[instrument(skip_all, fields(url = %url, flat))]
 pub async fn extract(url: &str, flat: bool) -> Result<serde_json::Value, SidecarError> {
+    extract_with_format(url, flat, None).await
+}
+
+/// The same extraction with a yt-dlp format selector of its own (`None`: the sidecar's
+/// default). Used when the default selector turns out to be the wrong shape for what
+/// the extract revealed -- see [`super::live`].
+pub async fn extract_with_format(
+    url: &str,
+    flat: bool,
+    format: Option<&str>,
+) -> Result<serde_json::Value, SidecarError> {
     let sc = current()?;
     let store = cookie_store();
     // The base this request's jar is diffed against when it comes back.
@@ -325,6 +336,7 @@ pub async fn extract(url: &str, flat: bool) -> Result<serde_json::Value, Sidecar
         "url": url,
         "flat_playlist": flat,
         "cookies_b64": base.as_deref().map(|snap| snap.b64.as_str()),
+        "format": format,
     });
 
     tracing::debug!("calling sidecar /extract");

@@ -11,6 +11,7 @@ mod chunked;
 mod cookies;
 mod direct;
 mod hls;
+pub mod live;
 pub mod playlist;
 pub mod query;
 pub mod sidecar;
@@ -52,6 +53,10 @@ pub struct YouTubeDlMetadata {
     pub timestamp: Option<i64>,
     pub uploader_url: Option<String>,
     pub channel_url: Option<String>,
+    /// yt-dlp's own live flag: present and true on a stream that is being broadcast.
+    /// Defaulted, so an info dict without it still deserializes.
+    #[serde(default)]
+    pub is_live: Option<bool>,
     /// Unix time before which googlevideo refuses the media -- the pre-roll ad wait
     /// (see [`available`]). Fractional when the ad's skip offset is. A deadline for
     /// *this* extract only, so it is never persisted with a queued track.
@@ -190,6 +195,15 @@ impl YouTubeDl {
         self.inner.metadata.get()?.title.as_deref()
     }
 
+    /// Is this a live source, as far as its metadata is known? An item whose extract has
+    /// not run yet answers `false`.
+    pub fn is_live(&self) -> bool {
+        self.inner
+            .metadata
+            .get()
+            .is_some_and(|meta| live::is_live(meta))
+    }
+
     pub fn url(&self) -> &str {
         self.inner.url.as_str()
     }
@@ -202,10 +216,42 @@ impl YouTubeDl {
             .info
             .get_or_try_init(|| async {
                 let info = sidecar::extract(self.inner.url.as_str(), false).await?;
+                let info = self.cheapest_live_audio(info).await?;
                 Ok::<_, YouTubeDlError>(Arc::new(info))
             })
             .await?;
         Ok(val.clone())
+    }
+
+    /// Re-extract a live stream with the cheapest format that has audio.
+    ///
+    /// On a YouTube live stream the default selector falls back to a muxed variant: measured
+    /// 2026-12-19, ~3.5 Mbit/s of video that [`live`] throws away. Only a YouTube live
+    /// stream is re-extracted -- a radio playlist has one format and no such selector -- and
+    /// a failed second extract keeps the first: the saving is worth a second call, not worth
+    /// failing the track over.
+    async fn cheapest_live_audio(
+        &self,
+        info: serde_json::Value,
+    ) -> Result<serde_json::Value, YouTubeDlError> {
+        let is_live = info
+            .get("is_live")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        if !is_live || !is_youtube(&self.inner.url) {
+            return Ok(info);
+        }
+
+        tracing::debug!("live stream; asking for the cheapest audio format");
+        match sidecar::extract_with_format(self.inner.url.as_str(), false, Some(live::LIVE_FORMAT))
+            .await
+        {
+            Ok(cheaper) => Ok(cheaper),
+            Err(err) => {
+                tracing::warn!(error = %err, "cheaper live extract failed; keeping the first");
+                Ok(info)
+            }
+        }
     }
 
     pub async fn fetch_metadata(&self) -> Result<Arc<YouTubeDlMetadata>, YouTubeDlError> {
@@ -227,8 +273,17 @@ impl YouTubeDl {
     /// so playback starts as soon as the first bytes land (instantly if the track was
     /// already warmed or played once).
     pub async fn play(&self) -> Result<(Arc<YouTubeDlMetadata>, Input), YouTubeDlError> {
-        let handle = self.tail().await?;
         let meta = self.fetch_metadata().await?;
+
+        // A live source has no tail to attach to: its bytes are a stream that never ends,
+        // and MPEG-TS is not something symphonia can demux, so ffmpeg decodes it.
+        if live::is_live(&meta) {
+            tracing::info!("live source; decoding through ffmpeg");
+            let input = live::play_live(&meta).await?;
+            return Ok((meta, input));
+        }
+
+        let handle = self.tail().await?;
         Ok((meta, handle.input()?))
     }
 
@@ -244,7 +299,7 @@ impl YouTubeDl {
     /// [`Self::play`] attaches to the same download either way.
     pub async fn prefetch(&self) -> Result<(), YouTubeDlError> {
         let meta = self.fetch_metadata().await?;
-        if !source::is_direct(&meta) {
+        if live::is_live(&meta) || !source::is_direct(&meta) {
             tracing::debug!("byte path is not worth priming; primed the extract only");
             return Ok(());
         }
@@ -390,6 +445,19 @@ pub enum YouTubeDlError {
     UnsupportedStream(Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// Is this URL one of YouTube's hosts?
+fn is_youtube(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| {
+        matches!(
+            url.host_str(),
+            Some("www.youtube.com")
+                | Some("youtube.com")
+                | Some("youtu.be")
+                | Some("music.youtube.com")
+        )
+    })
+}
+
 impl From<hls::HlsError> for YouTubeDlError {
     fn from(err: hls::HlsError) -> Self {
         if err.is_stream_property() {
@@ -397,5 +465,13 @@ impl From<hls::HlsError> for YouTubeDlError {
         } else {
             Self::Stream(err.into())
         }
+    }
+}
+
+impl From<live::LiveError> for YouTubeDlError {
+    /// Only [`live::LiveError::NoFfmpeg`] reaches a command as something a user can act
+    /// on, and there it is asked about before playback starts.
+    fn from(err: live::LiveError) -> Self {
+        Self::Stream(Box::new(err))
     }
 }
