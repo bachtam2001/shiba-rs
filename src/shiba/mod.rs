@@ -5,6 +5,7 @@
 //! returns them so [`crate::bot`] can append them to turto's list.
 
 pub mod fun;
+pub mod images;
 pub mod text;
 
 use crate::models::{alias::Command, alias::Context, error::CommandError};
@@ -31,6 +32,10 @@ pub fn commands() -> Vec<Command> {
         fun::trongtruonghop(),
         fun::dungbuon(),
         fun::thuoc(),
+        images::pong(),
+        images::luvu(),
+        images::hugmeuwu(),
+        images::kkk(),
     ]
 }
 
