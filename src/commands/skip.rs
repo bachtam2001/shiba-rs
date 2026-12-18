@@ -105,6 +105,7 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
     let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
     let next = guild_data.playlist.pop_front();
     drop(guild_data);
+    crate::db::persist(ctx.data(), guild_id).await;
 
     if let Some(next) = next {
         tracing::info!(next = next.url(), "play next");

@@ -7,3 +7,5 @@ services:
       - ./config.example.toml:/app/config.toml
       - ./help.example.toml:/app/help.toml
       - ./templates.example.toml:/app/templates.toml
+      # The SQLite file, so the queues and settings outlive the container
+      - ./shiba.db:/app/shiba.db

@@ -58,6 +58,7 @@ pub async fn remove(
         RemoveType::Index(index) => match guild_data.playlist.remove(index) {
             Some(removed) => {
                 drop(guild_data);
+                crate::db::persist(ctx.data(), guild_id).await;
 
                 let title = removed.title().unwrap_or_default();
                 tracing::info!(removed = removed.url(), "remove single success");
@@ -92,6 +93,7 @@ pub async fn remove(
                 })
                 .collect::<Vec<_>>();
             drop(guild_data);
+            crate::db::persist(ctx.data(), guild_id).await;
 
             tracing::info!(items = drained.len(), "remove multiple success");
 

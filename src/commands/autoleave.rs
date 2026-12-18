@@ -30,6 +30,7 @@ pub async fn autoleave(
     let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
     guild_data.config.auto_leave = toggle;
     drop(guild_data);
+    crate::db::persist(ctx.data(), guild_id).await;
 
     turto_say(ctx, SetAutoleave(toggle)).await?;
     Ok(())

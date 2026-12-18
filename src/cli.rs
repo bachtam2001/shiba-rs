@@ -1,16 +1,21 @@
 use clap::ArgAction;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio_cron_scheduler::{Job, JobScheduler, JobSchedulerError};
-use tracing::{error, warn};
+use tracing::{error, info, warn};
 
 use crate::{
     bot::Turto,
+    db,
     deps::setup_ext_deps,
     message::template::Templates,
     models::{config::TurtoConfig, data::Data, guild::Guilds, help::HelpConfig},
     sched::auto_update_ytdlp,
     signal::wait_shutdown_signal,
 };
+
+/// Where the database lives when `DATABASE_URL` does not say otherwise: a file beside
+/// the bot, created if it is not there yet.
+const DEFAULT_DATABASE_URL: &str = "sqlite://shiba.db?mode=rwc";
 
 #[derive(Debug, clap::Parser)]
 #[command(disable_help_flag = true)]
@@ -21,7 +26,7 @@ pub struct Cli {
     #[arg(long, value_name = "FILE", value_hint = clap::ValueHint::FilePath, default_value = "config.toml", help = "path to config file")]
     config: PathBuf,
 
-    #[arg(long, value_name = "FILE", value_hint = clap::ValueHint::FilePath, default_value = "guilds.json", help = "path to guilds data file")]
+    #[arg(long, value_name = "FILE", value_hint = clap::ValueHint::FilePath, default_value = "guilds.json", help = "path to a guilds data file, imported once into an empty database")]
     guilds: PathBuf,
 
     #[arg(long, value_name = "FILE", value_hint = clap::ValueHint::FilePath, default_value = "help.toml", help = "path to help messages file")]
@@ -77,10 +82,34 @@ impl Cli {
             }
         };
 
-        let guild_data = match Guilds::load(&self.guilds) {
+        // The database first: it is what every later step reads the servers from, and an
+        // unreachable one means nothing to run with.
+        let database_url = match std::env::var("DATABASE_URL") {
+            Ok(url) if !url.is_empty() => url,
+            _ => DEFAULT_DATABASE_URL.to_string(),
+        };
+
+        let db = match db::open(&database_url).await {
+            Ok(db) => db,
+            Err(err) => {
+                error!(error = ?err, url = %database_url, "failed to open the database");
+                return;
+            }
+        };
+
+        // A file written before SQLite was stored is imported once, then renamed.
+        match db::import_json_once(&db, &self.guilds).await {
+            Ok(true) => info!(path = %self.guilds.display(), "imported guilds data"),
+            Ok(false) => (),
+            Err(err) => {
+                warn!(error = ?err, path = %self.guilds.display(), "failed to import guilds data")
+            }
+        }
+
+        let guild_data = match Guilds::load_db(&db).await {
             Ok(data) => data,
             Err(err) => {
-                warn!(error = ?err, "failed to load guilds data, will initialize new");
+                error!(error = ?err, "failed to load guilds data, will start empty");
                 Default::default()
             }
         };
@@ -119,15 +148,16 @@ impl Cli {
 
         let data = Data {
             guilds: Arc::new(guild_data),
+            db,
             config: Arc::new(config),
             help,
             templates,
             playing: Default::default(),
         };
 
-        let config = data.config.clone();
+        let ytdlp = data.config.ytdlp.clone();
 
-        let mut bot = match Turto::new(token, data, &self.guilds).await {
+        let mut bot = match Turto::new(token, data).await {
             Ok(bot) => bot,
             Err(err) => {
                 error!(error = ?err, "turto client failed to initialize");
@@ -135,8 +165,9 @@ impl Cli {
             }
         };
 
-        let auto_save_job_factory = bot.auto_save_job();
-        let auto_update_job_factory = auto_update_ytdlp(config.ytdlp.clone());
+        // No auto-save job: every change is stored where it happens, and once more on
+        // shutdown.
+        let auto_update_job_factory = auto_update_ytdlp(ytdlp);
         let scheduler = async move {
             let scheduler = JobScheduler::new().await?;
             scheduler
@@ -146,12 +177,6 @@ impl Cli {
                 )?)
                 .await?;
 
-            scheduler
-                .add(Job::new_repeated_async(
-                    Duration::from_secs(config.auto_save_interval),
-                    auto_save_job_factory,
-                )?)
-                .await?;
             Result::<JobScheduler, JobSchedulerError>::Ok(scheduler)
         }
         .await;

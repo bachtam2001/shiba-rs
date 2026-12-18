@@ -61,10 +61,6 @@ define_config! {
         pub command_delay: u64 = 1,
         /// The owner of this bot, denoted by a Discord user id
         pub owner: Option<UserId> = None,
-        /// Whether the data is saved at intervals, otherwise it is only saved on shutdown
-        pub auto_save: bool = true,
-        /// The interval of auto saving, denoted by seconds
-        pub auto_save_interval: u64 = 3600,
         /// The config of the yt-dlp sidecar
         pub ytdlp: Arc<YtdlpConfig> = Arc::new(YtdlpConfig::default()),
         /// The config of Shiba's own commands, the `[shiba]` table of `config.toml`

@@ -50,6 +50,7 @@ LOG_CHANNEL=
 REDDIT_CLIENT_ID=
 REDDIT_CLIENT_SECRET=
 TENOR_API_KEY=
+DATABASE_URL=
 ```
 
 | Biến | Để làm gì | Bỏ trống thì sao |
@@ -60,6 +61,7 @@ TENOR_API_KEY=
 | `REDDIT_CLIENT_ID` | Key của app Reddit, cho `>meme` và `>mademeuwu` | Hai lệnh đó báo Reddit đang lỗi |
 | `REDDIT_CLIENT_SECRET` | Key của app Reddit | Như trên |
 | `TENOR_API_KEY` | Key Tenor, cho `>hasagiii` | Dùng một GIF Yasuo có sẵn |
+| `DATABASE_URL` | Đường dẫn tới file SQLite của bot | Dùng `sqlite://shiba.db?mode=rwc` |
 
 > Prefix lấy từ `PREFIX` trong `.env`; để trống hay không có biến đó thì mặc định là `>`.
 > `config.toml` cũng có `[shiba] prefix`, nhưng giá trị trong `.env` là giá trị cuối cùng.
@@ -91,7 +93,21 @@ Hai file tuỳ chọn khác, không cần thì bỏ:
 
 Không có hai file đó thì bot dùng mấy dòng tiếng Việt có sẵn trong program.
 
-### 5. Chạy bot
+### 5. Dữ liệu lưu ở đâu
+
+Mọi thứ bot nhớ qua một lần restart — hàng đợi, setting, danh sách ban của từng server — nằm trong một
+file SQLite duy nhất, `shiba.db`, cạnh chỗ chạy bot. Không phải chạy server nào khác, một bản backup là
+chỉ một bản copy của file đó.
+
+Mặc định bot dùng `sqlite://shiba.db?mode=rwc` (tạo file nếu chưa có). Muốn để file ở chỗ khác thì đặt
+`DATABASE_URL` trong `.env`, ví dụ `DATABASE_URL=sqlite://D:/shiba/shiba.db`. File `*.db` và `*.db-*` đã
+có trong `.gitignore` nên không bị commit.
+
+Lần chạy đầu tiên, nếu cạnh bot có sẵn `guilds.json` của con bot Python cũ thì bot nhập hết vào database
+rồi đổi tên file đó thành `guilds.json.imported`; lần sau chỉ đọc database. Đường dẫn đó vẫn đổi được bằng
+`--guilds`.
+
+### 6. Chạy bot
 
 Cần Rust từ bản `1.88` trở lên và CMake.
 
@@ -114,13 +130,13 @@ Usage: shiba [OPTIONS]
 Options:
   -?, --usage             show the usage
       --config <FILE>     path to config file [default: config.toml]
-      --guilds <FILE>     path to guilds data file [default: guilds.json]
+      --guilds <FILE>     path to a guilds data file, imported once into an empty database [default: guilds.json]
       --help <FILE>       path to help messages file [default: help.toml]
       --templates <FILE>  path to message templates file [default: templates.toml]
 ```
 
-Dừng bot bằng `Ctrl` + `C` để bot kịp lưu dữ liệu của các server (hàng đợi, setting). Đóng cửa sổ terminal trực
-then thì dữ liệu đó không được lưu.
+Dừng bot bằng `Ctrl` + `C` để bot kịp ghi lần cuối. Mỗi lệnh thay đổi hàng đợi hay setting đều được ghi
+vào `shiba.db` ngay khi nó xảy ra, nên mất điện hay đóng cửa sổ thì chỉ mất đúng cái đang làm dở.
 
 Muốn xem thêm thông tin để báo bug thì bật log debug bằng biến môi trường `TURTO_LOG`:
 
@@ -140,7 +156,10 @@ export TURTO_LOG=debug
 
 ```shell
 docker build -t shiba .
-docker run --env-file .env -v "$(pwd)/config.toml:/app/config.toml" shiba
+docker run --env-file .env \
+  -v "$(pwd)/config.toml:/app/config.toml" \
+  -v "$(pwd)/shiba.db:/app/shiba.db" \
+  shiba
 ```
 
 ## Lệnh

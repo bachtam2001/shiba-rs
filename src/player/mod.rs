@@ -105,6 +105,11 @@ pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeD
     };
     drop(guild_data);
 
+    // Only a real advance empties a slot in the queue; repeating leaves it as it was.
+    if !repeat {
+        crate::db::persist_pool(&ctx.db, &ctx.data, ctx.guild_id).await;
+    }
+
     // The returned metadata is discarded: there is no reply to render on an
     // autonomous advance.
     if repeat {
@@ -148,6 +153,8 @@ pub struct PlayContext {
     pub guild_id: GuildId,
     pub data: Arc<Guilds>,
     pub playing: Arc<RwLock<HashMap<GuildId, Playing>>>,
+    /// The database, for the write every queue change is followed by.
+    pub db: sqlx::sqlite::SqlitePool,
 }
 
 impl TryFrom<Context<'_>> for PlayContext {
@@ -159,6 +166,7 @@ impl TryFrom<Context<'_>> for PlayContext {
             guild_id,
             data: value.data().guilds.clone(),
             playing: value.data().playing.clone(),
+            db: value.data().db.clone(),
         })
     }
 }

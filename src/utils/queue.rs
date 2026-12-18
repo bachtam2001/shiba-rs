@@ -62,6 +62,7 @@ pub async fn enqueue(
                 QueueType::Back => guild_data.playlist.push_back(playlist_item),
             }
             drop(guild_data);
+            crate::db::persist(ctx.data(), guild_id).await;
 
             tracing::info!("enqueue single success");
 
@@ -88,6 +89,7 @@ pub async fn enqueue(
                 QueueType::Back => guild_data.playlist.extend(entries),
             }
             drop(guild_data);
+            crate::db::persist(ctx.data(), guild_id).await;
 
             tracing::info!("enqueue playlist success");
 

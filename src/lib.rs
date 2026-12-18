@@ -6,6 +6,7 @@ pub(crate) use turto_macros::turto_command;
 pub mod bot;
 pub mod cli;
 pub mod commands;
+pub mod db;
 pub mod deps;
 pub mod handlers;
 pub mod log;

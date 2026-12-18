@@ -25,6 +25,7 @@ pub async fn shuffle(ctx: Context<'_>) -> Result<(), CommandError> {
     }
     guild_data.playlist.shuffle();
     drop(guild_data);
+    crate::db::persist(ctx.data(), guild).await;
 
     tracing::info!("shuffle success");
 

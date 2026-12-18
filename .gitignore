@@ -21,6 +21,8 @@ help.toml
 templates.toml
 guilds.json
 *.log
+*.db
+*.db-*
 
 /bun/
 /uv/

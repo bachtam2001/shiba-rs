@@ -149,6 +149,7 @@ pub async fn play(
         let mut guild_data = data.guilds.entry(guild_id).or_default();
         let next = guild_data.playlist.pop_front();
         drop(guild_data);
+        crate::db::persist(data, guild_id).await;
 
         if let Some(next) = next {
             tracing::info!(url = next.url(), "play first item in playlist");

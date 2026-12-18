@@ -41,6 +41,7 @@ pub async fn volume(
         let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
         guild_data.config.volume = new_vol;
         drop(guild_data);
+        crate::db::persist(ctx.data(), guild_id).await;
 
         tracing::info!("set volume success");
 

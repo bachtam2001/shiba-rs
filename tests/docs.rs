@@ -24,6 +24,7 @@ fn the_env_example_lists_every_variable() {
         "REDDIT_CLIENT_ID",
         "REDDIT_CLIENT_SECRET",
         "TENOR_API_KEY",
+        "DATABASE_URL",
     ] {
         assert!(
             env_example
@@ -71,6 +72,26 @@ fn the_readme_names_where_the_prefix_comes_from() {
     assert!(
         readme.contains(">"),
         "the README must give the default prefix"
+    );
+}
+
+/// The data is stored in SQLite: the README has to say where the file is and which
+/// variable moves it, so a backup is a copy of that one file.
+#[test]
+fn the_readme_names_where_the_data_is_stored() {
+    let readme = read("README.md");
+
+    assert!(
+        readme.contains("DATABASE_URL"),
+        "the README must name DATABASE_URL"
+    );
+    assert!(
+        readme.contains("shiba.db"),
+        "the README must name the database file"
+    );
+    assert!(
+        read(".gitignore").contains("*.db"),
+        "the database file must not be committed"
     );
 }
 

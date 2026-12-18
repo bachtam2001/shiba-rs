@@ -10,6 +10,8 @@ use tokio::sync::RwLock;
 #[derive(Debug)]
 pub struct Data {
     pub guilds: Arc<Guilds>,
+    /// The one `shiba.db` every write goes to.
+    pub db: sqlx::sqlite::SqlitePool,
     pub playing: Arc<RwLock<HashMap<GuildId, Playing>>>,
     pub config: Arc<TurtoConfig>,
     pub help: HelpConfig,

@@ -6,6 +6,8 @@ RUN apk update && apk add git cmake make musl-dev
 COPY Cargo.toml Cargo.lock ./
 COPY turto-macros ./turto-macros
 COPY src ./src
+# The migrations are compiled in with `sqlx::migrate!()`.
+COPY migrations ./migrations
 RUN cargo build --release
 
 FROM alpine:latest
