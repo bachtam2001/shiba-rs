@@ -101,85 +101,101 @@ pub fn should_log(command_name: &str) -> bool {
     !matches!(command_name.to_lowercase().as_str(), "confession" | "cfs")
 }
 
-/// Shiba's help embed, with the music commands under their `>` names.
-pub fn help_embed() -> CreateEmbed {
+/// `text` with each `>` that starts a command name (a `>` followed by a letter)
+/// replaced by `prefix`. A `>` that closes a custom emoji is never followed by a letter.
+fn with_prefix(text: &str, prefix: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '>' && chars.peek().is_some_and(|n| n.is_ascii_alphabetic()) {
+            out.push_str(prefix);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Shiba's help embed. Every `>` command name is shown with the configured `prefix`.
+pub fn help_embed(prefix: &str) -> CreateEmbed {
+    let p = |text: &str| with_prefix(text, prefix);
     CreateEmbed::new()
         .colour(Colour::RED)
         .author(CreateEmbedAuthor::new("Thông tin nhanh:"))
         .field(
-            "Về bot",
-            "Tác giả: Bạch Ngọc Minh Tâm và Nguyễn Minh Trí \n Một bot đơn giản để phục vụ server cho nhóm bạn của tác giả.",
+            p("Về bot"),
+            p("Tác giả: Bạch Ngọc Minh Tâm và Nguyễn Minh Trí \n Một bot đơn giản để phục vụ server cho nhóm bạn của tác giả."),
             true,
         )
         .field(
-            ">roll",
-            "Có 2 kiểu: \" >roll \" với mặc định là 5s và \" >roll {số giây còn lại} \" \n Thời gian roll tối thiểu là 5s và thời gian tối đa là 90s.",
+            p(">roll"),
+            p("Có 2 kiểu: \" >roll \" với mặc định là 5s và \" >roll {số giây còn lại} \" \n Thời gian roll tối thiểu là 5s và thời gian tối đa là 90s."),
             false,
         )
         .field(
-            ">rollroom",
-            "Có 2 kiểu: \" >rollroom \" với mặc định là 5s và \" >rollroom {số giây còn lại} \" \n Thời gian roll tối thiểu là 5s và thời gian tối đa là 90s.",
+            p(">rollroom"),
+            p("Có 2 kiểu: \" >rollroom \" với mặc định là 5s và \" >rollroom {số giây còn lại} \" \n Thời gian roll tối thiểu là 5s và thời gian tối đa là 90s."),
             false,
         )
         .field(
-            ">listroom",
-            "Trả về thông tin channel hiện tại mà người chơi đang tham gia.",
+            p(">listroom"),
+            p("Trả về thông tin channel hiện tại mà người chơi đang tham gia."),
             false,
         )
         .field(
-            ">remainTurn",
-            "Có 2 kiểu: \" >remainTurn \" và \" >remainTurn {số lượt ít nhất} {số lượt nhiều nhất} \" \n Trả về số lượt chơi còn lại của trò chơi \n Giá trị trả về ít nhất 1 lượt chơi và tối đa 20 lượt chơi.",
+            p(">remainTurn"),
+            p("Có 2 kiểu: \" >remainTurn \" và \" >remainTurn {số lượt ít nhất} {số lượt nhiều nhất} \" \n Trả về số lượt chơi còn lại của trò chơi \n Giá trị trả về ít nhất 1 lượt chơi và tối đa 20 lượt chơi."),
             false,
         )
         .field(
-            ">choose",
-            "Chỉ cần gõ \" >choose {danh sách lựa chọn ngăn cách bởi dấu phẩy}\" \n Trả về sự lựa chọn ngẫu nhiên \n Có thể trả về dù chỉ với 1 hay rất nhiều lựa chọn",
+            p(">choose"),
+            p("Chỉ cần gõ \" >choose {danh sách lựa chọn ngăn cách bởi dấu phẩy}\" \n Trả về sự lựa chọn ngẫu nhiên \n Có thể trả về dù chỉ với 1 hay rất nhiều lựa chọn"),
             false,
         )
         .field(
-            "Nhạc",
-            "Gõ \" >p {đường link Youtube hay tên bài hát} \" để phát nhạc và xếp hàng đợi \n Những lệnh khác: >play, >s, >q (xem hàng đợi), >now, >loop, >summon, >disconnect, >pause, >resume, >seek, >shuffle, >repeat, >remove, >stop, >volume, >insert \n Chi tiết từng lệnh nằm ở /help",
+            p("Nhạc"),
+            p("Gõ \" >p {đường link Youtube hay tên bài hát} \" để phát nhạc và xếp hàng đợi \n Những lệnh khác: >play, >s, >q (xem hàng đợi), >now, >loop, >summon, >disconnect, >pause, >resume, >seek, >shuffle, >repeat, >remove, >stop, >volume, >insert \n Chi tiết từng lệnh nằm ở /help"),
             false,
         )
         .field(
-            ">mock",
-            "Có 2 kiểu: \" >mock \" và \" >mock {nội dung} \" \n \"Trả về Câu CHữ KHIÊu khícH \n Giá trị mặc định là tên người gọi lệnh.",
+            p(">mock"),
+            p("Có 2 kiểu: \" >mock \" và \" >mock {nội dung} \" \n \"Trả về Câu CHữ KHIÊu khícH \n Giá trị mặc định là tên người gọi lệnh."),
             false,
         )
         .field(
-            ">shout",
-            "Có 2 kiểu: \" >shout \" và \" >shout {nội dung} \" \n \"Dùng để chửi thằng lợn nào đó \n Giá trị mặc định là ARGHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH.",
+            p(">shout"),
+            p("Có 2 kiểu: \" >shout \" và \" >shout {nội dung} \" \n \"Dùng để chửi thằng lợn nào đó \n Giá trị mặc định là ARGHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH."),
             false,
         )
-        .field(">owo", "owo what is this", false)
+        .field(p(">owo"), "owo what is this", false)
         .field(
-            ">etou",
-            "Có 2 kiểu: \" >etou \" và \" >etou {nội dung} \" \n :point_right::point_left:",
-            false,
-        )
-        .field(
-            ">penis",
-            "Có 2 kiểu: \" >penis \" và \" >penis {người được tag} \" \n How long is yours? <:cuoi_deu:772700153806716928>",
+            p(">etou"),
+            p("Có 2 kiểu: \" >etou \" và \" >etou {nội dung} \" \n :point_right::point_left:"),
             false,
         )
         .field(
-            ">simprate",
-            "Có 2 kiểu: \" >simprate \" và \" >simprate {người được tag} \" \n Bạn yêu người yêu bạn thế nào <:meow_woah:759037054968397904>",
+            p(">penis"),
+            p("Có 2 kiểu: \" >penis \" và \" >penis {người được tag} \" \n How long is yours? <:cuoi_deu:772700153806716928>"),
             false,
         )
         .field(
-            ">createvote",
-            "Có 2 kiểu: \" >createvote \" sẽ add emoji ở tin nhắn gần đó nhất và \" >createvote {message id} \"",
+            p(">simprate"),
+            p("Có 2 kiểu: \" >simprate \" và \" >simprate {người được tag} \" \n Bạn yêu người yêu bạn thế nào <:meow_woah:759037054968397904>"),
             false,
         )
         .field(
-            ">nhagiatran",
-            "Có 2 kiểu: \" >nhagiatra \" và \" >nvat {nội dung} \" \n hãy đoán xem đệ nhất giả trân, tiên tri zũ chụ nói gì về điều mà bạn muốn biết :pusheen_popcorn:",
+            p(">createvote"),
+            p("Có 2 kiểu: \" >createvote \" sẽ add emoji ở tin nhắn gần đó nhất và \" >createvote {message id} \""),
             false,
         )
         .field(
-            ">confession",
-            "Có 2 kiểu: \" >cofession\" và \">cfs\" \n Muốn bày tỏ lời yêu thương ư? hãy dùng lệnh này \n Lưu ý: Bạn chỉ có thể gửi riêng lệnh này cho bot \n Bước 1: hãy chọn server mà bạn muốn gửi cfs \n Bước 2: Hãy nhập nội dung của cfs mà bạn định gửi \n Bước 3: kiểm tra channel confession thôi \n bạn cũng có thể xóa và sửa confession bằng cách xóa và sửa nội dung của bạn đã gửi cho bot",
+            p(">nhagiatran"),
+            p("Có 2 kiểu: \" >nhagiatra \" và \" >nvat {nội dung} \" \n hãy đoán xem đệ nhất giả trân, tiên tri zũ chụ nói gì về điều mà bạn muốn biết :pusheen_popcorn:"),
+            false,
+        )
+        .field(
+            p(">confession"),
+            p("Có 2 kiểu: \" >cofession\" và \">cfs\" \n Muốn bày tỏ lời yêu thương ư? hãy dùng lệnh này \n Lưu ý: Bạn chỉ có thể gửi riêng lệnh này cho bot \n Bước 1: hãy chọn server mà bạn muốn gửi cfs \n Bước 2: Hãy nhập nội dung của cfs mà bạn định gửi \n Bước 3: kiểm tra channel confession thôi \n bạn cũng có thể xóa và sửa confession bằng cách xóa và sửa nội dung của bạn đã gửi cho bot"),
             false,
         )
 }
@@ -190,7 +206,7 @@ pub fn help_embed() -> CreateEmbed {
 pub async fn help(ctx: Context<'_>) -> Result<(), CommandError> {
     ctx.send(
         CreateReply::default()
-            .embed(help_embed())
+            .embed(help_embed(&ctx.data().config.shiba.prefix))
             .allowed_mentions(CreateAllowedMentions::new()),
     )
     .await?;
@@ -415,7 +431,7 @@ mod tests {
 
     #[test]
     fn the_help_embed_fits_discord_and_points_at_slash_help() {
-        let body = serde_json::to_value(help_embed()).expect("the help embed is JSON");
+        let body = serde_json::to_value(help_embed("!")).expect("the help embed is JSON");
         let fields = body["fields"].as_array().expect("the help has fields");
 
         assert!(fields.len() <= 25, "{} fields", fields.len());
@@ -429,6 +445,12 @@ mod tests {
             .find(|field| field["name"] == "Nhạc")
             .expect("the music entry is there");
         assert!(music["value"].as_str().unwrap().contains("/help"));
-        assert!(fields.iter().any(|field| field["name"] == ">confession"));
+        assert!(fields.iter().any(|field| field["name"] == "!confession"));
+        let text = body.to_string();
+        assert!(!text.contains(">roll"), "a hardcoded `>` is left");
+        assert!(
+            text.contains("<:cuoi_deu:772700153806716928>"),
+            "an emoji lost its `>`"
+        );
     }
 }
