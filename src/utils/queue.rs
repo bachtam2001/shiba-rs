@@ -4,6 +4,7 @@ use crate::{
     models::{
         alias::Context,
         error::CommandError,
+        playlist::Playlist,
         queue_item::{QueueItem, QueueItemKind},
     },
     ytdl::{YouTubeDlError, query::resolve},
@@ -44,6 +45,8 @@ pub async fn enqueue(
 
     let title = match queue_item_kind {
         QueueItemKind::Single(playlist_item) => {
+            let playlist_item = playlist_item.requested_by(ctx.author().id);
+
             let title = playlist_item
                 .fetch_metadata()
                 .await?
@@ -67,16 +70,22 @@ pub async fn enqueue(
         QueueItemKind::Playlist(mut yt_playlist) => {
             let title = yt_playlist.title.take().unwrap_or_default();
 
+            // Every entry of the playlist was asked for by the same person.
+            let requester = ctx.author().id;
+            let entries = yt_playlist
+                .into_iter()
+                .map(|item| item.requested_by(requester));
+
             let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
             let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
 
             match queue_type {
                 QueueType::Front => {
-                    let new_playlist = yt_playlist.to_playlist();
+                    let new_playlist = Playlist::from(entries.collect::<Vec<_>>());
                     let tail = replace(&mut guild_data.playlist, new_playlist);
                     guild_data.playlist.extend(tail);
                 }
-                QueueType::Back => guild_data.playlist.extend(yt_playlist),
+                QueueType::Back => guild_data.playlist.extend(entries),
             }
             drop(guild_data);
 

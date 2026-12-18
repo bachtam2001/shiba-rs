@@ -5,6 +5,7 @@
 //! deserialization costs every guild its queue, bans and settings.
 
 use turto::models::guild::Guilds;
+use turto::ytdl::YouTubeDl;
 
 /// A stored volume outside `0.0..=1.0` -- hand-edited, or written by an older build --
 /// is clamped, and the rest of the file loads intact.
@@ -48,5 +49,67 @@ fn an_out_of_range_stored_volume_is_clamped_without_losing_the_file() {
         repeat_guild.config.banned.len(),
         1,
         "the ban list must survive alongside the clamped volume"
+    );
+}
+
+/// A queue file written before the requester field must still load, and one written by
+/// the build that knows about it must keep the value.
+#[test]
+fn a_track_keeps_its_requester_across_save_and_load_without_it_still_loads() {
+    let requester = 447040511681757184u64;
+    let file = tempfile::NamedTempFile::new().expect("temp file");
+    std::fs::write(
+        file.path(),
+        format!(
+            r#"{{
+                "123456789012345678": {{
+                    "config": {{"auto_leave":"On","repeat":false,"volume":0.5,"banned":[]}},
+                    "playlist": [
+                        {{"url":"https://youtu.be/old","metadata":null}},
+                        {{"url":"https://youtu.be/new","metadata":null,"requester":{requester}}}
+                    ]
+                }}
+            }}"#
+        ),
+    )
+    .expect("write fixture");
+
+    let guilds = Guilds::load(file.path()).expect("a queue file without a requester must load");
+
+    let tracks: Vec<YouTubeDl> = guilds
+        .get(&serenity::all::GuildId::new(123456789012345678))
+        .expect("the guild must survive the load")
+        .playlist
+        .iter()
+        .cloned()
+        .collect();
+
+    assert_eq!(tracks.len(), 2, "both queued songs must survive the load");
+    assert_eq!(
+        tracks[0].requester(),
+        None,
+        "a track written without a requester has none"
+    );
+    assert_eq!(
+        tracks[1].requester(),
+        Some(serenity::all::UserId::new(requester)),
+        "a stored requester must survive the load"
+    );
+
+    // Saving the loaded queues and reading them back must keep the requester too.
+    let saved = tempfile::NamedTempFile::new().expect("temp file");
+    guilds.save(saved.path()).expect("save");
+
+    let reloaded = Guilds::load(saved.path()).expect("a saved queue file must load");
+    assert_eq!(
+        reloaded
+            .get(&serenity::all::GuildId::new(123456789012345678))
+            .expect("the guild must survive the save")
+            .playlist
+            .iter()
+            .map(YouTubeDl::requester)
+            .collect::<Vec<_>>(),
+        vec![None, Some(serenity::all::UserId::new(requester))],
+        "the requester must survive a save and load round trip"
     );
 }

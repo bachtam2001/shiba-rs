@@ -102,7 +102,7 @@ pub async fn play(
             return Ok(());
         }
 
-        let ytdlfile = YouTubeDl::new(url);
+        let ytdlfile = YouTubeDl::new(url).requested_by(ctx.author().id);
         let meta = player::play_track(PlayContext::try_from(ctx)?, call, ytdlfile).await?;
 
         tracing::info!("play success");

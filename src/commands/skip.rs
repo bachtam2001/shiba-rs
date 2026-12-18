@@ -1,7 +1,9 @@
 use crate::{
-    message::TurtoMessageKind::{BotNotInVoiceChannel, DifferentVoiceChannel, NotPlaying, Skip},
+    message::TurtoMessageKind::{
+        AlreadyVoted, BotNotInVoiceChannel, DifferentVoiceChannel, NotPlaying, Skip, SkipVote,
+    },
     models::{alias::Context, error::CommandError, playing::PlayState},
-    player::{self, PlayContext},
+    player::{self, PlayContext, vote},
     turto_command,
     utils::{
         create_playing_embed,
@@ -10,11 +12,13 @@ use crate::{
     },
 };
 use poise::CreateReply;
+use serenity::all::{ChannelId, UserId};
+use std::collections::HashSet;
 use tracing::{Span, instrument};
 
 #[turto_command(
-    short = "Skip the currently playing item.",
-    long = "Skip the currently playing item, and start playing the next item in the playlist."
+    short = "Vote to skip the currently playing item.",
+    long = "Vote to skip the currently playing item. The requester skips it at once, anyone else votes: a skip needs a majority of the non-bot listeners in the channel, three votes at most. The votes reset when the song changes."
 )]
 #[poise::command(slash_command, guild_only)]
 #[instrument(
@@ -33,7 +37,7 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
         .ok_or(CommandError::GuildOnly)?
         .cmp_voice_channel(&bot_id, &user_id);
 
-    match vc_stat {
+    let bot_channel = match vc_stat {
         VoiceChannelState::Different(bot, _) | VoiceChannelState::OnlyFirst(bot) => {
             turto_say(ctx, DifferentVoiceChannel { bot }).await?;
             return Ok(());
@@ -42,8 +46,8 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
             turto_say(ctx, BotNotInVoiceChannel).await?;
             return Ok(());
         }
-        VoiceChannelState::Same(_) => (),
-    }
+        VoiceChannelState::Same(channel) => channel,
+    };
 
     let Some(call) = songbird::get(ctx.serenity_context())
         .await
@@ -53,6 +57,42 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
         turto_say(ctx, NotPlaying).await?;
         return Ok(());
     };
+
+    // The votes belong to the song that is playing, so they are read off the playing
+    // entry -- and are gone with it when the next song starts.
+    let Some(play_state) = ctx
+        .data()
+        .playing
+        .write()
+        .await
+        .get_mut(&guild_id)
+        .map(|playing| {
+            vote::cast(
+                &mut playing.skip_votes,
+                user_id,
+                playing.ytdlfile.requester(),
+                &listeners(ctx, bot_channel),
+            )
+        })
+    else {
+        turto_say(ctx, NotPlaying).await?;
+        return Ok(());
+    };
+
+    match play_state {
+        vote::SkipVote::Skip => (),
+        vote::SkipVote::Counted { votes, needed } => {
+            tracing::info!(votes, needed, "skip vote counted");
+            turto_say(ctx, SkipVote { votes, needed }).await?;
+            return Ok(());
+        }
+        vote::SkipVote::AlreadyVoted { .. } => {
+            tracing::info!("already voted to skip");
+            turto_say(ctx, AlreadyVoted).await?;
+            return Ok(());
+        }
+    }
+
     {
         let mut call = call.lock().await;
         call.stop();
@@ -89,4 +129,25 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
     }
 
     Ok(())
+}
+
+/// The non-bot members of the bot's channel, read from the cache: they are the people
+/// whose votes a skip needs.
+fn listeners(ctx: Context<'_>, channel: ChannelId) -> HashSet<UserId> {
+    ctx.guild()
+        .map(|guild| {
+            guild
+                .voice_states
+                .iter()
+                .filter(|(_, voice_state)| voice_state.channel_id == Some(channel))
+                .filter(|(_, voice_state)| {
+                    voice_state
+                        .member
+                        .as_ref()
+                        .is_some_and(|member| !member.user.bot)
+                })
+                .map(|(user_id, _)| *user_id)
+                .collect()
+        })
+        .unwrap_or_default()
 }

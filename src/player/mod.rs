@@ -17,9 +17,14 @@ use crate::{
 };
 use serenity::all::GuildId;
 use songbird::{Call, Event, TrackEvent, input::Input, tracks::Track};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 use tokio::sync::{Mutex, RwLock};
 use tracing::{Instrument, instrument};
+
+pub mod vote;
 
 /// Start streaming `ytdlfile` on `call`, returning its metadata -- used by the
 /// command paths to render the "now playing" reply, ignored by the autonomous ones.
@@ -78,6 +83,8 @@ async fn spawn_playback(
             Playing {
                 track_handle,
                 ytdlfile,
+                // The votes are those of this song only, so they start empty.
+                skip_votes: HashSet::new(),
             },
         );
     }

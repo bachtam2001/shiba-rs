@@ -40,6 +40,8 @@ pub enum TemplateName {
     InvalidPlaylistPage,
     RemoveMany,
     InvalidRemoveRange,
+    SkipVote,
+    AlreadyVoted,
 }
 
 impl TemplateName {
@@ -92,6 +94,8 @@ impl TemplateName {
             InvalidRemoveRange => {
                 Template::parse("Unable to remove from {from} to {to} in playlist")
             }
+            SkipVote => Template::parse("Đã vote skip, số vote hiện tại: **{votes}/{needed}**"),
+            AlreadyVoted => Template::parse("Bạn đã vote skip bài hát này rồi."),
         }
     }
 }

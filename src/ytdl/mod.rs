@@ -1,5 +1,6 @@
 use crate::ytdl::playlist::{YouTubeDlPlaylistOutput, YouTubePlaylist};
 use serde::Deserialize;
+use serenity::all::UserId;
 use songbird::input::Input;
 use std::{collections::HashMap, sync::Arc};
 use url::Url;
@@ -23,6 +24,12 @@ mod test_support;
 pub struct YouTubeDl {
     #[serde(flatten)]
     inner: Arc<YoutubeDlFileInner>,
+    /// Who asked for this track, so `/skip` can let them skip it without a vote.
+    ///
+    /// Defaulted, since a `guilds.json` written before the field existed must still load:
+    /// failing the whole load would cost every guild its queue.
+    #[serde(default)]
+    requester: Option<UserId>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -123,6 +130,7 @@ impl YouTubeDl {
                 cancel: Arc::default(),
                 bytes: tokio::sync::Mutex::new(None),
             }),
+            requester: None,
         }
     }
 
@@ -137,7 +145,19 @@ impl YouTubeDl {
                 cancel: Arc::default(),
                 bytes: tokio::sync::Mutex::new(None),
             }),
+            requester: None,
         }
+    }
+
+    /// Record who asked for this track, so they can skip it without a vote.
+    pub fn requested_by(mut self, user: UserId) -> Self {
+        self.requester = Some(user);
+        self
+    }
+
+    /// Who asked for this track, when that is known.
+    pub fn requester(&self) -> Option<UserId> {
+        self.requester
     }
 
     pub fn has_yt_playlist(&self) -> bool {

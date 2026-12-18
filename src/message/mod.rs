@@ -91,6 +91,11 @@ pub enum TurtoMessageKind<'a> {
     RemoveMany {
         removed_number: usize,
     },
+    SkipVote {
+        votes: usize,
+        needed: usize,
+    },
+    AlreadyVoted,
 }
 
 impl Display for TurtoMessage<'_> {
@@ -190,6 +195,8 @@ impl Display for TurtoMessage<'_> {
             RemoveMany { removed_number } => {
                 render!(RemoveMany, ("removed_number", removed_number.to_emoji()))
             }
+            SkipVote { votes, needed } => render!(SkipVote, votes, needed),
+            AlreadyVoted => render!(AlreadyVoted),
         }
     }
 }
