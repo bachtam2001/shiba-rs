@@ -1,14 +1,17 @@
+// poise's `#[rest]` parser expands to code rustc calls unreachable, outside the fn.
+#![allow(unreachable_code)]
 //! `/radio <name>`: a live station from radio-browser.info, queued as a live stream.
 //!
-//! The station is looked up by name and played through the normal queueing path
-//! ([`crate::utils::queue::enqueue`]), which sends a live source to ffmpeg, names it
+//! The station is looked up by name and played like `/play` does
+//! ([`crate::commands::play::start_or_queue`]): at once when nothing is playing, at the
+//! end of the queue otherwise. That path sends a live source to ffmpeg, names it
 //! `🔴 LIVE`, and says so when ffmpeg is missing. Any `.m3u8` link also works with plain
 //! `/play`, so this command is only the name lookup.
 
 use crate::{
     models::{alias::Command, alias::Context, error::CommandError},
     shiba,
-    utils::{queue::QueueType, queue::enqueue, radio},
+    utils::radio,
 };
 
 /// `/radio` with no name: what it takes. The prefix is the server's own.
@@ -25,7 +28,9 @@ const NO_STATION: &str = "Không tìm thấy đài nào còn chạy được <:p
 #[poise::command(slash_command, prefix_command, guild_only)]
 pub async fn radio(
     ctx: Context<'_>,
-    #[description = "Tên đài, chẳng hạn `vov` hay `vov3`"] name: Option<String>,
+    #[description = "Tên đài, chẳng hạn `vov`, `vov3` hay `vov giao thong`"]
+    #[rest]
+    name: Option<String>,
 ) -> Result<(), CommandError> {
     let Some(name) = name
         .as_deref()
@@ -42,8 +47,12 @@ pub async fn radio(
         return shiba::say(ctx, NO_STATION).await;
     };
 
-    // A station is a live stream: the queueing path is what routes it to ffmpeg.
-    enqueue(ctx, station.url, QueueType::Back).await
+    // A station plays at once when nothing is playing, like `/play`, and goes to the end
+    // of the queue otherwise; the play path routes a live source to ffmpeg.
+    match crate::commands::play::voice_call(ctx).await? {
+        Some(call) => crate::commands::play::start_or_queue(ctx, call, &station.url).await,
+        None => Ok(()),
+    }
 }
 
 /// `/radio` as it is registered. It is not in the `#[turto_command]` registry, so its

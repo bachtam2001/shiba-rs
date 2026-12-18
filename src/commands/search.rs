@@ -37,7 +37,7 @@ const RESULTS_URL: &str = "https://www.youtube.com/results";
 const PLAYLISTS_FILTER: &str = "EgIQAw%3D%3D";
 
 /// What is looked for: songs by name, or playlists by name.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SearchKind {
     /// `ytsearch5:<text>`, the songs.
     Song,
@@ -240,7 +240,7 @@ pub async fn search(
         )
         .await?;
 
-    pick(ctx, message, &custom_id, &found).await
+    pick(ctx, message, &custom_id, &found, kind).await
 }
 
 /// Wait for the caller to press one of the buttons, and queue what they pressed.
@@ -252,6 +252,7 @@ async fn pick(
     message: ReplyHandle<'_>,
     custom_id: &str,
     found: &[SearchResult],
+    kind: SearchKind,
 ) -> Result<(), CommandError> {
     let caller = ctx.author().id;
     let until = tokio::time::Instant::now() + PICK_TIMEOUT;
@@ -301,7 +302,15 @@ async fn pick(
             .create_response(ctx, CreateInteractionResponse::Acknowledge)
             .await?;
 
-        return enqueue(ctx, chosen, QueueType::Back).await;
+        // A song plays at once when nothing is playing, like `/play`; a playlist is queued
+        // whole, which only the queueing path does.
+        return match kind {
+            SearchKind::Song => match crate::commands::play::voice_call(ctx).await? {
+                Some(call) => crate::commands::play::start_or_queue(ctx, call, &chosen).await,
+                None => Ok(()),
+            },
+            _ => enqueue(ctx, chosen, QueueType::Back).await,
+        };
     }
 
     message
