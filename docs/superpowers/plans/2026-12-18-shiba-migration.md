@@ -133,6 +133,23 @@ Schema (`0001_init.sql`): `guild_state(guild_id INTEGER PRIMARY KEY, data TEXT N
 - [ ] Startup: `DATABASE_URL` (env, else `sqlite://shiba.db?mode=rwc`) → `open` → `import_json_once(--data path)` → `load_db`. Every place that changes guild data (`grep -n 'guilds\.\(entry\|get_mut\|insert\|remove\)' src`: ban, unban, autoleave, clear, play, queue, playlist, remove, player, shuffle, repeat, skip, volume) calls `persist` after dropping the map guard; later tasks that change guild data do the same. `save_db` once on shutdown; the timed auto-save job is removed. JSON save is removed; `read_json`/`write_json` stay only for import.
 - [ ] Run the checks; commit `feat: store bot data in SQLite`.
 
+### Task 8c: Live streams and HLS radio
+
+Measured 2026-12-19 with a probe on the bot's real path (yt-dlp sidecar → HLS fetcher → tail → symphonia):
+YouTube live (`https://www.youtube.com/@LofiGirl/live`) and VOV3 (`https://audio-lss.vov.vn/live/vov3.m3u8`)
+download fine but are MPEG-TS, which symphonia cannot demux (`end of stream`, sync byte 0x47 every 188 bytes);
+VOV1 (`https://str.vov.gov.vn/vovlive/vov1vov5Vietnamese.sdp_aac/playlist.m3u8`, plain AAC) decodes. YouTube
+live also took ~3.5 Mbit/s because a video variant was picked.
+
+**Files:** Create `src/ytdl/live.rs`. Modify `src/ytdl/mod.rs` (route live sources), `src/ytdl/source.rs`, `src/commands/{seek,playwhat,playlist}.rs`, `src/commands/autoleave.rs` (prefix alias `247`), `assets/templates.vi.toml`, README (ffmpeg needed for live).
+
+**Interfaces:** `pub fn is_live(meta: &YouTubeDlMetadata) -> bool` (yt-dlp `is_live == true`, or protocol starts with `m3u8` and `duration` is `None`); `pub fn ffmpeg_args(url: &str, headers: &[(String, String)]) -> Vec<String>` → `-hide_banner -loglevel error -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 [-headers ...] -i <url> -vn -f s16le -ar 48000 -ac 2 pipe:1`; `pub async fn play_live(meta) -> Result<Input, LiveError>` (spawns ffmpeg with `kill_on_drop`, wraps stdout as songbird raw PCM, 48 kHz stereo); `LiveError::NoFfmpeg` when ffmpeg is not on PATH. Task 15 builds its filter chain on `ffmpeg_args`.
+
+- [ ] Tests: `is_live` on a VOD, a YouTube live and an HLS radio metadata fixture; `ffmpeg_args` exact output with and without headers; an `#[ignore]` network test that plays `https://audio-lss.vov.vn/live/vov3.m3u8` for 10 s and asserts at least 5 s of non-silent PCM.
+- [ ] Live sources skip the tail file and play through ffmpeg; VOD playback is unchanged. For YouTube live ask yt-dlp for the lowest-bitrate format that has audio (`worst[acodec!=none]`), since the video is thrown away. Skip, stop, leave and track end kill ffmpeg (no orphan process: check with a test that drops the `Input`).
+- [ ] A live track has no length: `/playwhat` and `/playlist` show `🔴 LIVE`, `/seek` and `/forward`/`/backward` reply `Đang phát trực tiếp, không tua được.`, it never ends on its own, and the idle-leave timer never runs while it plays. With `/autoleave off` (alias `>247`) the bot stays and keeps playing with nobody in the channel. Without ffmpeg: `Muốn phát trực tiếp thì cần cài ffmpeg.` and nothing is queued.
+- [ ] Run the checks plus the ignored live test once (`cargo test -- --ignored live`); commit `feat: play live streams and HLS radio through ffmpeg`.
+
 ### Task 9: Queue controls and play history
 
 **Files:** Create `src/commands/{back,skipto,move_item,replay,grab}.rs` (slash names `back`, `skipto`, `move`, `replay`, `grab`). Modify `src/models/guild/data.rs` (or where `GuildData` lives), `src/player/mod.rs`, `src/commands/mod.rs`, Vietnamese templates and help.
@@ -231,7 +248,7 @@ Schema (`0001_init.sql`): `guild_state(guild_id INTEGER PRIMARY KEY, data TEXT N
 **Files:** Create `src/commands/search.rs`, `src/commands/radio.rs`, `src/utils/radio.rs`.
 
 - [ ] `/search <text> [type]`: `ytsearch5:` for songs, YouTube results with the playlist filter (`https://www.youtube.com/results?search_query=<q>&sp=EgIQAw%3D%3D`, flat) for playlists; embed with 5 lines and buttons 1–5; only the caller's click counts; 60 s timeout disables the buttons. Test the result-list parser on a saved JSON fixture.
-- [ ] `/radio <name>`: `https://de1.api.radio-browser.info/json/stations/byname/<name>?limit=5&hidebroken=true&order=clickcount&reverse=true`, `User-Agent: shiba-rs`; plays the first `url_resolved` through the Task 15 ffmpeg path (input is the URL, no tail file), as a live item that never ends on its own. Test the station parser on a fixture.
+- [ ] `/radio <name>`: `https://de1.api.radio-browser.info/json/stations/byname/<name>?limit=5&hidebroken=true&order=clickcount&reverse=true`, `User-Agent: shiba-rs`; plays the first `url_resolved` through the Task 8c live path (`play_live`), so it shows `🔴 LIVE` and never ends on its own; any `.m3u8` or stream URL also works with plain `/play`. Test the station parser on a fixture.
 - [ ] Run the checks; commit `feat: search with pick, and radio`.
 
 ### Task 18: Profiles and leaderboards (Jockie group H)

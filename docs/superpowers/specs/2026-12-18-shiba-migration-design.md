@@ -91,6 +91,12 @@ turto's engine is kept as is. Changes:
      all kept) in the database. `/profile [@user]`: songs requested, hours listened, top 5 songs, guess-the-song
      points. `/topsongs [week|month|all]` per server. `/leaderboard` for guess-the-song points.
 
+7. **Live streams and radio** (added 2026-12-19): `/play` takes YouTube live streams and any public HLS (`.m3u8`)
+   or stream URL, such as VOV (`https://audio-lss.vov.vn/live/vov1.m3u8` … `vov5`, VOV Giao thông). Live sources
+   go through `ffmpeg` (MPEG-TS, which symphonia cannot read, plus reconnects), shown as `🔴 LIVE`, cannot be
+   seeked and never end on their own. With `/autoleave off` (alias `247`) the bot stays and plays in an empty
+   channel. `ffmpeg` must be on PATH for live sources only.
+
 Shiba to turto names: play/p `/play`, now `/playwhat`, loop `/repeat`, queue `/playlist`,
 join and summon `/join`, the rest keep their names.
 
