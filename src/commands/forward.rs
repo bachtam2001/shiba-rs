@@ -45,8 +45,14 @@ pub(crate) async fn seek_relative(
         .read()
         .await
         .get(&guild_id)
-        .map(|playing| (playing.ytdlfile.clone(), playing.track_handle.clone()));
-    let Some((ytdlfile, track_handle)) = current else {
+        .map(|playing| {
+            (
+                playing.ytdlfile.clone(),
+                playing.track_handle.clone(),
+                playing.source_start,
+            )
+        });
+    let Some((ytdlfile, track_handle, source_start)) = current else {
         turto_say(ctx, NotPlaying).await?;
         return Ok(());
     };
@@ -72,11 +78,18 @@ pub(crate) async fn seek_relative(
     } else {
         -(seconds as i64)
     };
-    let target = seek_target(
-        info.position.as_secs(),
-        offset,
-        meta.duration.map(|t| t as u64),
-    );
+    // Song time, not the track's own clock: a track restarted at a point, or played
+    // faster or slower, has a position that is not where the song is.
+    let filters = ctx
+        .data()
+        .guilds
+        .entry(guild_id)
+        .or_default()
+        .filters
+        .clone();
+    let now =
+        crate::player::filters::song_time(source_start, info.position.as_secs_f64(), &filters);
+    let target = seek_target(now as u64, offset, meta.duration.map(|t| t as u64));
 
     seek_to(ctx, &ytdlfile, &track_handle, target as f64).await?;
 

@@ -9,7 +9,7 @@ use crate::{
     models::{alias::Context, error::CommandError},
     player::{
         self, PlayContext,
-        filters::{Filters, ffmpeg_chain, source_position},
+        filters::{Filters, ffmpeg_chain},
     },
     ytdl::YouTubeDl,
 };
@@ -31,7 +31,8 @@ pub enum Move {
 pub fn move_of(target: f64, filters: &Filters) -> Move {
     match ffmpeg_chain(filters) {
         None => Move::Seek(target),
-        Some(_) => Move::Restart(source_position(target, filters)),
+        // `target` is song time, which is where ffmpeg's input-side `-ss` starts.
+        Some(_) => Move::Restart(target),
     }
 }
 
@@ -110,15 +111,23 @@ mod tests {
         assert_eq!(move_of(30.0, &Filters::default()), Move::Seek(30.0));
     }
 
-    /// With effects on, the stream cannot be seeked, so the track is started again -- at
-    /// the point the target lands on in the source.
+    /// With effects on, the stream cannot be seeked, so the track is started again. The
+    /// target is song time (`/seek 30` means 0:30 of the song), whatever the speed.
     #[test]
     fn with_effects_on_the_track_is_started_again() {
-        // An effect that leaves the speed alone lands on the same point.
         assert_eq!(
             move_of(30.0, &on(Effect::BassBoost(3))),
             Move::Restart(30.0)
         );
-        assert_eq!(move_of(30.0, &on(Effect::Nightcore)), Move::Restart(37.5));
+        assert_eq!(move_of(30.0, &on(Effect::Nightcore)), Move::Restart(30.0));
+    }
+
+    /// The song time of a track restarted at 60 s and played for 20 s at nightcore speed
+    /// (1.25x) is 60 + 25; with no effects its own clock is the song time.
+    #[test]
+    fn song_time_adds_the_start_and_the_played_time_at_its_speed() {
+        use crate::player::filters::song_time;
+        assert_eq!(song_time(60.0, 20.0, &on(Effect::Nightcore)), 85.0);
+        assert_eq!(song_time(0.0, 42.0, &Filters::default()), 42.0);
     }
 }

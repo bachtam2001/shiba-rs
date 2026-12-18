@@ -127,6 +127,13 @@ pub fn ffmpeg_chain(filters: &Filters) -> Option<String> {
 /// An effect that speeds the song up plays more of the source in the same second, so the
 /// point a listener has reached is further into the file. Restarting a track at this
 /// position keeps it where it was, whatever the chain.
+/// The point of the song a listener has reached: the point the track was started at,
+/// plus the played time converted through the effects that are on. Every time a user
+/// sees or types (`/seek`, `/forward`, an effect change) is song time.
+pub fn song_time(source_start: f64, position_secs: f64, filters: &Filters) -> f64 {
+    source_start + source_position(position_secs, filters)
+}
+
 pub fn source_position(output_secs: f64, filters: &Filters) -> f64 {
     let rate = filters
         .iter()

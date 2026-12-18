@@ -79,8 +79,14 @@ pub async fn filter(
         .read()
         .await
         .get(&guild_id)
-        .map(|playing| (playing.ytdlfile.clone(), playing.track_handle.clone()));
-    let Some((ytdlfile, track_handle)) = current else {
+        .map(|playing| {
+            (
+                playing.ytdlfile.clone(),
+                playing.track_handle.clone(),
+                playing.source_start,
+            )
+        });
+    let Some((ytdlfile, track_handle, source_start)) = current else {
         turto_say(ctx, NotPlaying).await?;
         return Ok(());
     };
@@ -108,14 +114,18 @@ pub async fn filter(
         let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
 
         match &request {
+            // The point reached is read under the effects still on, before they change;
+            // the song carries on from there with the new ones.
             Request::Off => {
+                let at = filters::song_time(source_start, position, &guild_data.filters);
                 guild_data.filters.turn_off();
-                None
+                Some(at)
             }
             Request::On(effect) => {
                 tracing::info!(effect = effect.name(), "turning an effect on");
+                let at = filters::song_time(source_start, position, &guild_data.filters);
                 guild_data.filters.turn_on(*effect);
-                Some(filters::source_position(position, &guild_data.filters))
+                Some(at)
             }
         }
     };

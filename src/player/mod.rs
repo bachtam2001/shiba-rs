@@ -77,8 +77,10 @@ pub async fn play_from(
 
     // A song that starts is a song somebody is listening to, so it is remembered for
     // `>topsongs` and `/profile`. The write is spawned, so playback never waits on SQLite,
-    // and a failed row is logged rather than made to fail the command.
-    if ctx.listening {
+    // and a failed row is logged rather than made to fail the command. A restart at a
+    // position (a seek or an effect change with effects on, `/replay`) is the same play
+    // going on, so only a start from the top counts.
+    if ctx.listening && start.is_none() {
         let play = stats::Play {
             at: Utc::now().timestamp(),
             // The watch page, not a signed link that dies within hours.
@@ -103,7 +105,19 @@ pub async fn play_from(
         log_play(&ctx, play);
     }
 
-    tokio::spawn(spawn_playback(ctx, call, input, ytdlfile).in_current_span());
+    // With effects on (or a live stream) ffmpeg starts at `start`, so the track begins
+    // there. Otherwise the plain stream starts at the top and is sought to `start`, and
+    // its own position is song time.
+    let through_ffmpeg =
+        filters::ffmpeg_chain(&filters).is_some() || crate::ytdl::live::is_live(&meta);
+    let (source_start, seek_after) = if through_ffmpeg {
+        (start.unwrap_or_default(), None)
+    } else {
+        (0.0, start.filter(|at| *at > 0.0))
+    };
+    tokio::spawn(
+        spawn_playback(ctx, call, input, ytdlfile, source_start, seek_after).in_current_span(),
+    );
 
     Ok(meta)
 }
@@ -128,6 +142,8 @@ async fn spawn_playback(
     call: Arc<Mutex<Call>>,
     input: Input,
     ytdlfile: YouTubeDl,
+    source_start: f64,
+    seek_after: Option<f64>,
 ) {
     // Whatever starts playing ends the idle countdown, which only leaves while the
     // channel has been quiet for [`idle::IDLE_LEAVE`].
@@ -140,6 +156,12 @@ async fn spawn_playback(
         call.stop();
         call.play_only(track)
     };
+
+    // A plain stream ignores the start ffmpeg would take, so it is sought once playing.
+    if let Some(at) = seek_after {
+        // Fire and forget: a failed seek leaves the song playing from the top.
+        let _ = track_handle.seek(std::time::Duration::from_secs_f64(at));
+    }
 
     let track_end_handler = TrackEndHandler {
         ctx: ctx.clone(),
@@ -164,6 +186,7 @@ async fn spawn_playback(
                 ytdlfile,
                 // The votes are those of this song only, so they start empty.
                 skip_votes: HashSet::new(),
+                source_start,
             },
         );
     }
