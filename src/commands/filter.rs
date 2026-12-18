@@ -11,7 +11,7 @@
 
 use crate::{
     message::TurtoMessageKind::NotPlaying,
-    models::{alias::Context, error::CommandError},
+    models::{alias::Command, alias::Context, error::CommandError},
     player::{
         self, PlayContext,
         filters::{self, Effect, Request},
@@ -33,6 +33,7 @@ fn usage(ctx: Context<'_>) -> String {
 
 /// Turn one effect on, or every effect off.
 #[poise::command(
+    slash_command,
     prefix_command,
     guild_only,
     aliases("bassboost", "nightcore", "8d", "speed", "pitch")
@@ -152,7 +153,7 @@ const NO_FFMPEG: &str = "Hiệu ứng âm thanh cần có ffmpeg. Cài ffmpeg r�
 const NOTHING_ON: &str = "Chưa bật hiệu ứng âm thanh nào.";
 
 /// `/filters`: what the server is listening with right now.
-#[poise::command(prefix_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "filters",
     skip_all,
@@ -181,6 +182,22 @@ pub async fn filters(ctx: Context<'_>) -> Result<(), CommandError> {
         .join(", ");
 
     shiba::say(ctx, &format!("Hiệu ứng đang bật: `{names}`")).await
+}
+
+/// The `/filter` command, described for the slash registration.
+pub fn filter_command() -> Command {
+    described(filter(), "Bật một hiệu ứng âm thanh cho bài đang phát.")
+}
+
+/// The `/filters` command, described for the slash registration.
+pub fn filters_command() -> Command {
+    described(filters(), "Xem những hiệu ứng âm thanh server đang bật.")
+}
+
+/// A command with the description Discord shows for it.
+fn described(mut command: Command, description: &str) -> Command {
+    command.description = Some(description.to_owned());
+    command
 }
 
 #[cfg(test)]

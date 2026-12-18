@@ -2,11 +2,10 @@ use crate::{
     message::TurtoMessageKind::{LiveSeek, NotPlaying, SeekSuccess},
     models::{alias::Context, error::CommandError},
     turto_command,
-    utils::turto_say,
+    utils::{seek::seek_to, turto_say},
     ytdl::live,
 };
 use songbird::tracks::PlayMode;
-use std::time::Duration;
 use tracing::{Span, instrument};
 
 /// How far a relative seek moves when nothing was asked for. `/backward` uses it too.
@@ -79,7 +78,7 @@ pub(crate) async fn seek_relative(
         meta.duration.map(|t| t as u64),
     );
 
-    track_handle.seek_async(Duration::from_secs(target)).await?;
+    seek_to(ctx, &ytdlfile, &track_handle, target as f64).await?;
 
     tracing::info!(target, forward, "relative seek success");
 

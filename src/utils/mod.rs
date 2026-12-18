@@ -22,6 +22,7 @@ pub mod json;
 pub mod lyrics;
 pub mod misc;
 pub mod queue;
+pub mod seek;
 
 static HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
 

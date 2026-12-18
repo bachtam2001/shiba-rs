@@ -26,6 +26,7 @@ use crate::{
     utils::{
         guild::{GuildUtil, VoiceChannelState},
         join_voice_channel,
+        seek::seek_to,
     },
     ytdl::{YouTubeDl, YouTubeDlError, sidecar, sidecar::SidecarError},
 };
@@ -514,16 +515,18 @@ async fn play_rounds(
             let mut rng = rand::rng();
             matching::clip_start(meta.duration.unwrap_or_default(), &mut rng)
         };
-        let handle = ctx
+        // The same move `/seek` makes, so a server with effects on gets its clip started
+        // at the point the round chose instead of a seek the raw PCM cannot take.
+        let current = ctx
             .data()
             .playing
             .read()
             .await
             .get(&guild_id)
-            .map(|playing| playing.track_handle.clone());
+            .map(|playing| (playing.ytdlfile.clone(), playing.track_handle.clone()));
 
-        if let Some(handle) = handle
-            && let Err(error) = handle.seek_async(Duration::from_secs_f64(start)).await
+        if let Some((ytdlfile, handle)) = current
+            && let Err(error) = seek_to(ctx, &ytdlfile, &handle, start).await
         {
             warn!(error = ?error, "the round could not be seeked");
         }

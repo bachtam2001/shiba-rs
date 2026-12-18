@@ -7,12 +7,12 @@ use crate::{
     turto_command,
     utils::{
         guild::{GuildUtil, VoiceChannelState},
+        seek::seek_to,
         turto_say,
     },
     ytdl::live,
 };
 use songbird::tracks::PlayMode;
-use std::time::Duration;
 use tracing::{Span, instrument};
 
 #[turto_command(
@@ -110,7 +110,7 @@ pub async fn seek(
     }
 
     ctx.defer().await?;
-    track_handle.seek_async(Duration::from_secs(time)).await?;
+    seek_to(ctx, &ytdlfile, &track_handle, time as f64).await?;
 
     tracing::info!("seek success");
 

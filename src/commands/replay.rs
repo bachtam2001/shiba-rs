@@ -3,11 +3,10 @@ use crate::{
     models::{alias::Context, error::CommandError},
     player::{self, PlayContext},
     turto_command,
-    utils::{create_playing_embed, turto_say},
+    utils::{create_playing_embed, seek::seek_to, turto_say},
     ytdl::live,
 };
 use poise::CreateReply;
-use std::time::Duration;
 use tracing::{Span, instrument};
 
 #[turto_command(
@@ -68,7 +67,9 @@ pub async fn replay(ctx: Context<'_>) -> Result<(), CommandError> {
     }
 
     ctx.defer().await?;
-    track_handle.seek_async(Duration::ZERO).await?;
+    // A replay is a move to the top of the song: sought in place, or started again
+    // through the effects this server has on.
+    seek_to(ctx, &ytdlfile, &track_handle, 0.0).await?;
 
     tracing::info!("replay success");
 
