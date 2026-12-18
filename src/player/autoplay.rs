@@ -14,6 +14,10 @@ use crate::ytdl::{YouTubeDl, YouTubeDlError, live, sidecar};
 use std::collections::HashSet;
 use url::Url;
 
+/// How much of a mix is read: enough to find an unplayed song after 50 played ones
+/// that mostly come from other mixes.
+const MIX_ENTRIES: u32 = 25;
+
 /// The mix URL of a video: the watched video with the `RD` playlist YouTube builds for it.
 pub fn mix_url(video_id: &str) -> String {
     format!("https://www.youtube.com/watch?v={video_id}&list=RD{video_id}")
@@ -80,7 +84,8 @@ pub async fn next(
     };
 
     let mix = mix_url(&id);
-    let info = sidecar::extract(&mix, true).await?;
+    // Only the start of the mix is read: it never ends, and its full listing takes ~30 s.
+    let info = sidecar::extract_flat_first(&mix, MIX_ENTRIES).await?;
     let entries = entry_urls(&info);
 
     match pick_next(&entries, recent) {

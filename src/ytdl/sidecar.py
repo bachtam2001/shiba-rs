@@ -107,6 +107,13 @@ class ExtractRequest(BaseModel):
     cookies_b64: str | None = None
     # yt-dlp format selector; None means the default FORMAT.
     format: str | None = None
+    # Most entries a flat extraction lists; None means FLAT_MAX.
+    playlist_end: int | None = None
+
+
+# A YouTube mix (`list=RD...`) never ends: yt-dlp would page through thousands of
+# entries (4510 in 32 s, measured 2026-12-19). No queue needs more than this.
+FLAT_MAX = 500
 
 
 class DownloadRequest(BaseModel):
@@ -161,7 +168,11 @@ def read_back_cookies(path: str, cookies_b64: str) -> str | None:
 
 
 def do_extract(
-    url: str, flat: bool, cookies_b64: str | None, fmt: str | None = None
+    url: str,
+    flat: bool,
+    cookies_b64: str | None,
+    fmt: str | None = None,
+    playlist_end: int | None = None,
 ) -> tuple[dict[str, Any], str | None]:
     """Run one extraction; returns ``(info, cookies_b64 | None)``.
 
@@ -182,6 +193,7 @@ def do_extract(
     }
     if flat:
         opts["extract_flat"] = "in_playlist"
+        opts["playlistend"] = min(playlist_end or FLAT_MAX, FLAT_MAX)
     else:
         opts["noplaylist"] = True
         opts["format"] = fmt or FORMAT
@@ -229,6 +241,7 @@ async def extract(
                 req.flat_playlist,
                 req.cookies_b64,
                 req.format,
+                req.playlist_end,
             )
     except Exception as exc:  # noqa: BLE001
         return JSONResponse(
