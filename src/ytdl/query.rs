@@ -35,7 +35,7 @@ pub fn classify(input: &str) -> Query<'_> {
 /// flat search extract does not carry.
 pub async fn resolve(input: &str) -> Result<Option<String>, SidecarError> {
     match classify(input) {
-        Query::Link(url) => Ok(Some(url.to_owned())),
+        Query::Link(url) => Ok(Some(drop_mix(url))),
         Query::Search(text) => {
             if text.is_empty() {
                 return Ok(None);
@@ -53,9 +53,46 @@ pub async fn resolve(input: &str) -> Result<Option<String>, SidecarError> {
     }
 }
 
+/// A video link copied while a YouTube mix plays (`watch?v=X&list=RD...`) means that one
+/// video: the mix never ends, so as a playlist it would queue hundreds of songs. Only
+/// `v` and `t` are kept. A real playlist (`list=PL...`) is left as it is.
+pub fn drop_mix(url: &str) -> String {
+    let Ok(mut parsed) = url::Url::parse(url) else {
+        return url.to_owned();
+    };
+    let pairs: Vec<(String, String)> = parsed.query_pairs().into_owned().collect();
+    let is_mix = pairs
+        .iter()
+        .any(|(k, v)| k == "list" && v.starts_with("RD"));
+    if !is_mix || !pairs.iter().any(|(k, _)| k == "v") {
+        return url.to_owned();
+    }
+    parsed
+        .query_pairs_mut()
+        .clear()
+        .extend_pairs(pairs.iter().filter(|(k, _)| k == "v" || k == "t"));
+    parsed.into()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Query, classify};
+    use super::{Query, classify, drop_mix};
+
+    #[test]
+    fn a_video_from_a_mix_is_just_the_video() {
+        assert_eq!(
+            drop_mix("https://www.youtube.com/watch?v=abc&list=RDabc&start_radio=1&t=30"),
+            "https://www.youtube.com/watch?v=abc&t=30"
+        );
+        for kept in [
+            "https://www.youtube.com/watch?v=abc&list=PL123",
+            "https://www.youtube.com/playlist?list=RDabc",
+            "https://youtu.be/abc",
+            "https://audio-lss.vov.vn/live/vov3.m3u8",
+        ] {
+            assert_eq!(drop_mix(kept), kept);
+        }
+    }
 
     #[test]
     fn links_are_links_and_everything_else_is_a_search() {
