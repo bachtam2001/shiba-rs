@@ -29,7 +29,7 @@ const PLAYLIST_PAGE_SIZE: usize = 10;
     short = "Display the playlist.",
     long = "Display the current playlist, which is shared across the entire server. You can specify `page` for the page number to directly display certain page, or use the select menu."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, aliases("queue", "q"))]
 #[instrument(
     name = "playlist",
     skip_all,

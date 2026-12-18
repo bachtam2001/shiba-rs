@@ -7,7 +7,7 @@ use crate::{
 use tracing::{Span, instrument};
 
 #[turto_command(short = "Shuffle the playlist.", long = "Shuffle the playlist.")]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "shuffle",
     skip_all,

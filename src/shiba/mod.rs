@@ -112,14 +112,16 @@ mod tests {
     /// or alias would make one of them unreachable. Comparison is case-insensitive
     /// because the framework matches that way (`>UwU` and `>uwu` are the same call).
     #[test]
-    fn no_two_commands_share_a_name_or_alias() {
+    fn no_two_prefix_commands_share_a_name_or_alias() {
         let config = TurtoConfig::default();
         let mut owners: HashMap<String, String> = HashMap::new();
 
         let mut turto = create_commands(&config, &HelpConfig::default());
         turto.extend(commands());
 
-        for command in turto {
+        // Slash-only commands never meet the prefix parser, so `>queue` may show the
+        // list while `/queue` adds a song.
+        for command in turto.into_iter().filter(|c| c.prefix_action.is_some()) {
             let names = std::iter::once(command.name.as_str())
                 .chain(command.aliases.iter().map(String::as_str));
             for name in names {

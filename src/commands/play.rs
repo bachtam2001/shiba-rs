@@ -1,3 +1,6 @@
+// poise's `#[rest]` parser expands to code rustc calls unreachable, outside the fn.
+#![allow(unreachable_code)]
+
 use crate::{
     message::TurtoMessageKind::{DifferentVoiceChannel, InvalidUrl, UserNotInVoiceChannel},
     models::{alias::Context, error::CommandError, playing::PlayState},
@@ -23,7 +26,7 @@ use tracing::{Span, instrument};
             2. If no `url` is provided and there is a paused item, it will resume playing that item.\n\
             3. If no `url` is provided and there is no paused item, it will start playing the playlist from the beginning."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, aliases("p", "resume"))]
 #[instrument(
     name = "play",
     skip_all,
@@ -34,6 +37,7 @@ pub async fn play(
     ctx: Context<'_>,
     #[description = "Optional, the link to what you want to play"]
     #[rename = "url"]
+    #[rest]
     query: Option<String>,
 ) -> Result<(), CommandError> {
     tracing::info!("invoke");

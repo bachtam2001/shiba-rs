@@ -20,7 +20,7 @@ use tracing::{Span, instrument};
     short = "Vote to skip the currently playing item.",
     long = "Vote to skip the currently playing item. The requester skips it at once, anyone else votes: a skip needs a majority of the non-bot listeners in the channel, three votes at most. The votes reset when the song changes."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, aliases("s"))]
 #[instrument(
     name = "skip",
     skip_all,

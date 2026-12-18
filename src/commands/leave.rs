@@ -13,7 +13,7 @@ use tracing::{Span, instrument};
     short = "Let turto leave the current voice channel.",
     long = "Let turto leave the current voice channel."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, aliases("disconnect"))]
 #[instrument(
     name = "leave",
     skip_all,

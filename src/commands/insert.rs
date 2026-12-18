@@ -1,3 +1,6 @@
+// poise's `#[rest]` parser expands to code rustc calls unreachable, outside the fn.
+#![allow(unreachable_code)]
+
 use crate::{
     models::{alias::Context, error::CommandError},
     turto_command,
@@ -9,7 +12,7 @@ use tracing::{Span, instrument};
     short = "Add new item to the beginning of playlist.",
     long = "Add new item to the beginning of playlist, the parameter `url` can be any URL. Supported various platforms, as long as it's supported by yt-dlp. You can also directly add entire YouTube playlists, and playlist URLs will be prioritized."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "insert",
     skip_all,
@@ -20,6 +23,7 @@ pub async fn insert(
     ctx: Context<'_>,
     #[description = "The link to what you want to insert"]
     #[rename = "url"]
+    #[rest]
     query: String,
 ) -> Result<(), CommandError> {
     tracing::info!("invoked");

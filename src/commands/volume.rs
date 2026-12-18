@@ -10,7 +10,7 @@ use tracing::{Span, instrument};
     short = "Adjust the volume",
     long = "Adjust the volume to `value`, which can range from 0 (mute) to 100. The volume setting is shared across the entire server."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "volume",
     skip_all,

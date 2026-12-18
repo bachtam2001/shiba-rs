@@ -18,7 +18,7 @@ use tracing::{Span, instrument};
     short = "Seek the currently playing item to certain time",
     long = "If there is a currently playing or paused item, jump to the specified `time` in seconds."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "seek",
     skip_all,

@@ -21,7 +21,7 @@ enum RemoveType {
             1. You can delete the item at position `which` in the playlist, by specifying the `which` parameter.\n\
             2. You can delete all items between positions `which` and `to_which` in the playlist, by specifying both `which` and `to_which` parameters."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "remove",
     skip_all,

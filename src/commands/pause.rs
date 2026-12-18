@@ -15,7 +15,7 @@ use tracing::{Span, instrument};
     short = "Pause the currently playing item.",
     long = "Pause the currently playing item."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "pause",
     skip_all,

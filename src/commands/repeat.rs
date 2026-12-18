@@ -10,7 +10,7 @@ use tracing::{Span, instrument};
     short = "Toggle repeating",
     long = "Enable (`on`) or disable (`off`) repeating. When repeating is enabled, turto will repeatly playing the currently playing item."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, aliases("loop"))]
 #[instrument(
     name = "repeat",
     skip_all,

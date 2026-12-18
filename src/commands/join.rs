@@ -13,7 +13,7 @@ use tracing::{Span, instrument};
     short = "Let turto join the voice channel you are in.",
     long = "Let turto join the voice channel you are in. It has no effect if turto is already in another voice channel."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, aliases("summon"))]
 #[instrument(
     name = "join",
     skip_all,
