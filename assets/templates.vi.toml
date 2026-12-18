@@ -14,6 +14,7 @@
 #   "removed_number"    là số bài đã bị xoá, hiển thị bằng emoji số
 #   "from", "to"        là khoảng vị trí cần xoá
 #   "votes", "needed"   là số phiếu skip hiện tại và số phiếu cần có
+#   "length"            là số bài trong hàng đợi, khi một vị trí cần chuyển nằm ngoài
 #
 # Muốn sửa thêm, copy file này ra thành `templates.toml` rồi sửa. Nếu muốn đổi ngôn ngữ
 # khác, thêm một section mới theo LCID mà Discord hỗ trợ, ví dụ `[vi]`, `[en-GB]`.
@@ -60,3 +61,7 @@ already_voted = "Bạn đã vote skip bài hát này rồi."
 live = "🔴 LIVE"
 no_ffmpeg = "Muốn phát trực tiếp thì cần cài ffmpeg."
 live_seek = "Đang phát trực tiếp, không tua được."
+move_success = "Đã chuyển `{title}` từ vị trí {from} sang vị trí {to}."
+invalid_move_range = "Hàng đợi chỉ có {length} bài nên không chuyển từ {from} tới {to} được."
+no_history = "Chưa phát bài nào trong lần này nên không có bài nào để phát lại."
+grab_dm_closed = "Hộp tin nhắn riêng đang đóng nên gửi link không được, mở ra rồi thử lại nhé."

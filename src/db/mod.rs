@@ -210,7 +210,7 @@ mod tests {
     use crate::models::playlist::Playlist;
     use crate::ytdl::YouTubeDl;
     use serenity::all::UserId;
-    use std::collections::HashSet;
+    use std::collections::{HashSet, VecDeque};
 
     /// Every test gets its own database: an in-memory one lives and dies with the pool.
     async fn db() -> SqlitePool {
@@ -228,6 +228,9 @@ mod tests {
                 banned: HashSet::from([UserId::new(111111111111111111)]),
             },
             playlist: Playlist::from(vec![YouTubeDl::new("https://youtu.be/queued")]),
+            // The history is session-only, so it is not part of what a round-trip has to
+            // bring back.
+            history: VecDeque::new(),
         }
     }
 

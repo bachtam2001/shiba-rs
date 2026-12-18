@@ -12,7 +12,12 @@
 
 use crate::{
     handlers::{track_end::TrackEndHandler, track_error::TrackErrorHandler},
-    models::{alias::Context, error::CommandError, guild::Guilds, playing::Playing},
+    models::{
+        alias::Context,
+        error::CommandError,
+        guild::{Guilds, data::push_history},
+        playing::Playing,
+    },
     ytdl::{YouTubeDl, YouTubeDlError, YouTubeDlMetadata},
 };
 use serenity::all::GuildId;
@@ -103,6 +108,12 @@ pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeD
     } else {
         guild_data.playlist.pop_front()
     };
+
+    // A song that ended is remembered, before the next one starts, so `/back` can go
+    // back to it. Repeating is not an ending: the same song plays again.
+    if !repeat {
+        push_history(&mut guild_data.history, current.clone());
+    }
     drop(guild_data);
 
     // Only a real advance empties a slot in the queue; repeating leaves it as it was.

@@ -1,4 +1,4 @@
-use crate::ytdl::YouTubeDl;
+use crate::{models::guild::data::move_item, ytdl::YouTubeDl};
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -52,6 +52,16 @@ impl Playlist {
     {
         self.0.extend(iter);
         self.prefetch_front();
+    }
+
+    /// Move the item at position `from` to position `to`, both counted from 1, and
+    /// report whether it moved. The pure move is
+    /// [`move_item`](crate::models::guild::data::move_item); this primes whatever lands
+    /// at the front, which a move of the first item does.
+    pub fn move_item(&mut self, from: usize, to: usize) -> bool {
+        let moved = move_item(&mut self.0, from, to);
+        self.prefetch_front();
+        moved
     }
 
     /// Shuffle the queue in place, priming whatever lands at the front.

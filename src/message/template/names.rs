@@ -45,6 +45,10 @@ pub enum TemplateName {
     Live,
     NoFfmpeg,
     LiveSeek,
+    MoveSuccess,
+    InvalidMoveRange,
+    NoHistory,
+    GrabDmClosed,
 }
 
 impl TemplateName {
@@ -102,6 +106,16 @@ impl TemplateName {
             Live => Template::parse("🔴 LIVE"),
             NoFfmpeg => Template::parse("Live playback needs ffmpeg installed."),
             LiveSeek => Template::parse("This is a live stream, so there is nothing to seek."),
+            MoveSuccess => Template::parse("Moved {title} from {from} to {to} in the playlist."),
+            InvalidMoveRange => Template::parse(
+                "There are only {length} items in the playlist, so {from} to {to} cannot be moved.",
+            ),
+            NoHistory => {
+                Template::parse("Nothing has been played yet, so there is no previous song.")
+            }
+            GrabDmClosed => {
+                Template::parse("Direct messages are closed, so the link could not be sent.")
+            }
         }
     }
 }

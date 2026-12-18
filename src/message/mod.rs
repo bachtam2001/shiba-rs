@@ -103,6 +103,22 @@ pub enum TurtoMessageKind<'a> {
     NoFfmpeg,
     /// `/seek` on a live source.
     LiveSeek,
+    /// `/move` put a queued song somewhere else in the queue.
+    MoveSuccess {
+        title: &'a str,
+        from: usize,
+        to: usize,
+    },
+    /// `/move` was given positions outside the queue.
+    InvalidMoveRange {
+        from: usize,
+        to: usize,
+        length: usize,
+    },
+    /// `/back` on a server that has played nothing yet.
+    NoHistory,
+    /// `/grab` could not send anything, because the caller's DMs are closed.
+    GrabDmClosed,
 }
 
 impl Display for TurtoMessage<'_> {
@@ -207,6 +223,10 @@ impl Display for TurtoMessage<'_> {
             Live => render!(Live),
             NoFfmpeg => render!(NoFfmpeg),
             LiveSeek => render!(LiveSeek),
+            MoveSuccess { title, from, to } => render!(MoveSuccess, title, from, to),
+            InvalidMoveRange { from, to, length } => render!(InvalidMoveRange, from, to, length),
+            NoHistory => render!(NoHistory),
+            GrabDmClosed => render!(GrabDmClosed),
         }
     }
 }

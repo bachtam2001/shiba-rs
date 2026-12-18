@@ -199,6 +199,9 @@ Vài chỗ tên đổi nghĩa, để ý một chút:
 Mấy lệnh nhạc chỉ có ở bot mới: `/insert`, `/queue`, `/seek`, `/clear`, `/autoleave`, `/ban`, `/unban`,
 `/about`, `/help`.
 
+Mấy lệnh điều khiển hàng đợi của bot mới: `/back` (phát lại bài vừa phát), `/skipto <vị trí>`, `/move <từ> <đến>`,
+`/replay` (nghe lại từ đầu), `/grab` (gửi bài đang phát vào tin nhắn riêng của bạn).
+
 ### Mấy lệnh khác (prefix `>`)
 
 | Lệnh | Alias | Để làm gì |
