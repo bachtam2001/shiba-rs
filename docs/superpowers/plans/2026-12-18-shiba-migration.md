@@ -162,3 +162,72 @@
 - [ ] Test `is_correct`: `"chung ta cua tuong lai"` matches `Chúng Ta Của Tương Lai (Official MV)`; `"son tung"` matches artist `Sơn Tùng M-TP`; `"hello"` does not match `Bohemian Rhapsody`; one typo in a long title still matches. Test `clip_start` bounds.
 - [ ] `/guess start [rounds] [playlist]`: refuse when something is playing or a game runs; join the caller's channel; per round take a random unplayed playlist entry, `play_track`, seek to `clip_start`, wait 30 s or the first right guess, stop, reveal title + scores. Guesses are read from that channel only, bots ignored, first right one scores. Rounds 1–30, default 10. `/guess stop` by starter or admin ends it with the final scores.
 - [ ] Run the checks; commit `feat: guess the song game`.
+
+### Task 12b: Guess the song extras
+
+**Files:** Create `src/game/{source,hint,score}.rs`. Modify `src/commands/guess.rs`, `GuildConfig` (`guess_genres: BTreeMap<String, String>`, `#[serde(default)]`, saved in `guilds.json`).
+
+**Interfaces:** `pub enum Source { Playlist(String), Search(String) }`; `pub fn resolve_source(arg: &str, genres: &BTreeMap<String, String>) -> Source` (an http(s) link → Playlist; a saved genre name, case-insensitive → its stored value, which is a link or search text; anything else → `Search(arg)`, the auto-explore path); `pub fn hint(title: &str) -> String` (keep the first letter of each word and every non-letter, other letters → `_`); `pub fn points(elapsed_secs: f64) -> u32` (3 under 10 s, 2 under 20 s, else 1); artist bonus +1 when a later guess, or the same one, names the artist in the same round.
+
+- [ ] Tests: `resolve_source` for link / saved genre / unknown word; `hint("Chúng Ta Của Tương Lai")` == `"C____ T_ C__ T____ L__"`; `points` at 0, 9.9, 10, 19.9, 25; the artist bonus is given once per round.
+- [ ] Genres are not fixed playlists: `/guess genre add <name> <link or search text>`, `/guess genre remove <name>`, `/guess genre list` (admin for add/remove), stored per server at runtime. `/guess start [genre or link or text]`: a `Search(text)` source auto-explores with `ytsearch50:<text> songs` (flat), drops results over 10 min or under 1 min, and shuffles. With no argument the server's `guess_playlist` is used; when neither exists it auto-explores `vpop`.
+- [ ] Hint posted at 15 s. `>gskip`: reveal and move on when half the players in the voice channel (at least 1) vote. Prefix aliases: `gts` and `guess` for start, `stopguess` for stop.
+- [ ] Run the checks; commit `feat: guess the song genres, hints, skip vote and speed points`.
+
+### Task 13: v1 parity and /help autocomplete
+
+**Files:** Modify `src/commands/repeat.rs`, `src/commands/join.rs`, `src/player/mod.rs`, `src/handlers/mod.rs`, `src/commands/help.rs`, `src/commands/mod.rs` (drop the 25-choice test, keep one that every registered command is in the help data).
+
+- [ ] Test: `loop` with no argument flips repeat; `summon <channel>` resolves a channel by mention, id or case-insensitive name and refuses non-voice channels (pure resolver fn `find_voice_channel(&[(ChannelId, String, ChannelType)], &str) -> Option<ChannelId>`).
+- [ ] Idle leave: when the queue empties and auto-leave applies, schedule a leave after 180 s; cancel it if anything starts playing. Test the decision as a pure fn over (queue empty, playing, elapsed).
+- [ ] `/help <command>` uses poise autocomplete over the registered command names (max 25 suggestions, prefix match).
+- [ ] Run the checks; commit `feat: v1 parity (loop toggle, summon channel, idle leave) and help autocomplete`.
+
+### Task 14: Queue tools (Jockie group A)
+
+**Files:** Create one file per command under `src/commands/`. Modify `GuildConfig` (`repeat: RepeatMode { Off, Song, Queue }` with `#[serde(default)]`; an old `repeat: true/false` must still load as Song/Off), `src/player/mod.rs`, `src/commands/volume.rs`.
+
+**Interfaces:** pure fns in `src/utils/queue_ops.rs`: `remove_last`, `remove_dupes` (by URL, keeps first), `remove_by_user(UserId)`, `remove_absent(&HashSet<UserId>)` (songs with no requester stay), `swap(a, b) -> bool` (1-based), each over `&mut VecDeque<YouTubeDl>` returning how many were removed.
+
+- [ ] Tests for every queue_op, the old-`repeat` bool migration, and that queue repeat re-appends the finished song.
+- [ ] `/forward [seconds=10]`, `/backward [seconds=10]` seek relative to the current position, clamped to [0, length]. `/nextup`, `/history` (Task 9 history, newest first, 10 per page). Volume max 200. Prefix aliases: `fw`, `bw`, `undo`, `rmdupes`, `rmuser`, `rmabsent`, `next`.
+- [ ] Run the checks; commit `feat: Jockie queue tools`.
+
+### Task 15: Audio effects (Jockie group B)
+
+**Files:** Create `src/player/filters.rs`, `src/commands/filter.rs`. Modify `src/ytdl/tail/mod.rs` (an `Input` built by piping the tail reader through ffmpeg), `src/player/mod.rs`, `Data` (per-guild `Filters`, session only).
+
+**Interfaces:** `pub enum Effect { BassBoost(u8), Nightcore, Vaporwave, EightD, Karaoke, Speed(f32), Pitch(f32), Tremolo, Vibrato, Echo }`, `pub struct Filters(Vec<Effect>)` (setting an effect replaces the same kind), `pub fn ffmpeg_chain(&Filters) -> Option<String>` (`None` when empty: the normal path is used, no ffmpeg), `pub fn source_position(output_secs: f64, &Filters) -> f64`.
+
+- [ ] Test `ffmpeg_chain` exactly: bassboost n → `bass=g={4n}`; nightcore → `asetrate=48000*1.25,aresample=48000`; vaporwave → `asetrate=48000*0.8,aresample=48000`; 8d → `apulsator=hz=0.125`; karaoke → `pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c1-0.5*c0`; speed x → `atempo={x}`; pitch x → `asetrate=48000*{x},aresample=48000,atempo={1/x}`; tremolo → `tremolo=f=5:d=0.5`; vibrato → `vibrato=f=5:d=0.5`; echo → `aecho=0.8:0.88:60:0.4`; joined by `,` in insertion order. Out-of-range values are rejected before this fn.
+- [ ] With effects on, playback spawns `ffmpeg -ss <pos> -i pipe:0 -af <chain> -f s16le -ar 48000 -ac 2 pipe:1`, feeding stdin from a tail reader on a blocking thread, and wraps stdout as a songbird raw PCM input. ffmpeg is killed when the track ends or is skipped. Missing ffmpeg → Vietnamese reply, effect not applied.
+- [ ] `/filter <effect> [value]` restarts the current song at `source_position(current)`; `/filter off` clears; `/filters` lists. Prefix aliases `bassboost`, `nightcore`, `8d`, `speed`, `pitch`.
+- [ ] Run the checks plus a live check: `cargo run --example playback_probe` variant or a test that pipes a real downloaded track through each chain and asserts non-silent output. Commit `feat: audio effects through ffmpeg`.
+
+### Task 16: Saved playlists (Jockie group D)
+
+**Files:** Create `src/models/collections.rs`, `src/commands/collection.rs`. Modify `src/cli.rs` (load/save `collections.json`, `--collections` flag, auto-save with the guild data).
+
+**Interfaces:** `Collections` = `DashMap<UserId, BTreeMap<String, Vec<SavedSong>>>`, `SavedSong { url: String, title: Option<String>, duration: Option<f64> }`; names compared case-insensitively, 1–50 chars; limits 50 per user, 1000 songs each.
+
+- [ ] Tests: save/load round-trip through JSON; limits; rename onto an existing name fails; a missing file loads empty.
+- [ ] Subcommands `save <name>`, `load <name> [@owner] [shuffle]`, `list [@owner]`, `show <name> [@owner]` (10 per page), `add <name>`, `delete <name>`, `rename <old> <new>`. Load appends with the loader as requester. Prefix alias `pl`.
+- [ ] Run the checks; commit `feat: saved playlists`.
+
+### Task 17: Search and pick, radio (Jockie group E)
+
+**Files:** Create `src/commands/search.rs`, `src/commands/radio.rs`, `src/utils/radio.rs`.
+
+- [ ] `/search <text> [type]`: `ytsearch5:` for songs, YouTube results with the playlist filter (`https://www.youtube.com/results?search_query=<q>&sp=EgIQAw%3D%3D`, flat) for playlists; embed with 5 lines and buttons 1–5; only the caller's click counts; 60 s timeout disables the buttons. Test the result-list parser on a saved JSON fixture.
+- [ ] `/radio <name>`: `https://de1.api.radio-browser.info/json/stations/byname/<name>?limit=5&hidebroken=true&order=clickcount&reverse=true`, `User-Agent: shiba-rs`; plays the first `url_resolved` through the Task 15 ffmpeg path (input is the URL, no tail file), as a live item that never ends on its own. Test the station parser on a fixture.
+- [ ] Run the checks; commit `feat: search with pick, and radio`.
+
+### Task 18: Profiles and leaderboards (Jockie group H)
+
+**Files:** Create `src/models/stats.rs`, `src/commands/{profile,topsongs,leaderboard}.rs`. Modify `src/player/mod.rs` (log each song when it starts), `src/game/mod.rs` (record points), `src/cli.rs` (`stats.json`).
+
+**Interfaces:** `Stats { plays: DashMap<GuildId, VecDeque<Play>>, points: DashMap<GuildId, HashMap<UserId, u64>> }`, `Play { at: i64, url: String, title: String, requester: Option<UserId>, secs: u32 }`, newest 20 000 per guild; `top_songs(&[Play], since: i64, n) -> Vec<(String, usize)>`; `profile(&[Play], UserId) -> (requested: usize, listened_secs: u64, top: Vec<(String, usize)>)`.
+
+- [ ] Tests for `top_songs` windows (week = 7 days, month = 30 days), `profile`, the 20 000 cap, JSON round-trip.
+- [ ] `/profile [@user]`, `/topsongs [week|month|all]`, `/leaderboard` (guess points, top 10). Vietnamese text.
+- [ ] Run the checks; commit `feat: profiles and leaderboards`.

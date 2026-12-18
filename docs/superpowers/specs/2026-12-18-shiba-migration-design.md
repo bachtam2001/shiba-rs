@@ -62,6 +62,34 @@ turto's engine is kept as is. Changes:
      right guess gets 1 point; after 30 s the answer is shown. Scoreboard after each round and at the end.
      Songs come from the given YouTube playlist, else `[shiba] guess_playlist` in `config.toml`. One game per
      server; it refuses to start while music is playing. Only the starter or an admin can stop it.
+     Extras (2026-12-19): genres are added at runtime per server (`/guess genre add <name> <link or search text>`,
+     saved in `guilds.json`); an unknown genre word auto-explores YouTube search results. Hint with most letters
+     hidden at 15 s. `>gskip` votes to skip a round (half the players). Speed points: 3 under 10 s, 2 under 20 s,
+     else 1, plus 1 for also naming the artist. Prefix aliases `gts`, `guess`, `stopguess`.
+
+6. **Jockie gap fill** (added 2026-12-19 after comparing with jockiemusic.com/commands; no premium limits):
+   - **v1 parity:** `loop` with no argument toggles repeat of the current song; `summon [channel]` joins the named
+     voice channel; with auto-leave on, the bot leaves after 180 s with an empty queue (Shiba's idle time), not at once.
+     `/help` takes its command name by autocomplete, so the number of commands is no longer capped at 25.
+   - **Queue tools (A):** `/repeat off|song|queue` (queue repeat puts each finished song back at the end),
+     `/forward [s=10]`, `/backward [s=10]`, `/removelast` (alias `undo`), `/removedupes`, `/removeuser @u`,
+     `/removeabsent` (songs requested by people no longer in the voice channel), `/swap a b`, `/reverse`, `/nextup`,
+     `/history`, volume range 0–200.
+   - **Audio effects (B):** `/filter <effect> [value]`, `/filter off`, `/filters`. Effects: bassboost (level 1–5),
+     nightcore, vaporwave, 8d, karaoke, speed (0.5–2.0), pitch (0.5–2.0), tremolo, vibrato, echo. Several can be on at
+     once; they last for the session and carry over to the next songs. Audio goes through an `ffmpeg` filter chain,
+     so `ffmpeg` must be on PATH; without it the command says so and playback is unaffected. Changing effects restarts
+     the current song at the same point.
+   - **Saved playlists (D):** `/collection save|load|list|show|add|delete|rename`. Per user, stored in
+     `collections.json` beside `guilds.json`. Anyone can load someone else's: `/collection load <name> [@owner]`.
+     `save` stores the current song plus the queue; `add` stores the current song. Limits only to keep files sane:
+     50 collections per user, 1000 songs per collection.
+   - **Search and pick (E):** `/search <text> [type: song|playlist]` lists 5 results with buttons 1–5 (60 s), the
+     pick is queued. `/radio <name>` plays a live station from radio-browser.info through the same `ffmpeg` path
+     as effects.
+   - **Profiles and leaderboards (H):** every played song is logged per server (time, song, requester; newest
+     20 000 kept) in `stats.json`. `/profile [@user]`: songs requested, hours listened, top 5 songs, guess-the-song
+     points. `/topsongs [week|month|all]` per server. `/leaderboard` for guess-the-song points.
 
 Shiba to turto names: play/p `/play`, now `/playwhat`, loop `/repeat`, queue `/playlist`,
 join and summon `/join`, the rest keep their names.
