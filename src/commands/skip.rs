@@ -71,7 +71,7 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
                 &mut playing.skip_votes,
                 user_id,
                 playing.ytdlfile.requester(),
-                &listeners(ctx, bot_channel),
+                &listeners(ctx, bot_channel, bot_id),
             )
         })
     else {
@@ -133,18 +133,22 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
 
 /// The non-bot members of the bot's channel, read from the cache: they are the people
 /// whose votes a skip needs.
-fn listeners(ctx: Context<'_>, channel: ChannelId) -> HashSet<UserId> {
+///
+/// A voice state sent with `GUILD_CREATE` carries no member object, so the bot flag is
+/// taken from the cached member when there is one and from the cached user otherwise.
+/// A user nobody knows yet counts as a person, since dropping it would shrink the
+/// channel below what it really is.
+fn listeners(ctx: Context<'_>, channel: ChannelId, bot_id: UserId) -> HashSet<UserId> {
     ctx.guild()
         .map(|guild| {
             guild
                 .voice_states
                 .iter()
                 .filter(|(_, voice_state)| voice_state.channel_id == Some(channel))
-                .filter(|(_, voice_state)| {
-                    voice_state
-                        .member
-                        .as_ref()
-                        .is_some_and(|member| !member.user.bot)
+                .filter(|(user_id, _)| **user_id != bot_id)
+                .filter(|(user_id, voice_state)| match &voice_state.member {
+                    Some(member) => !member.user.bot,
+                    None => ctx.cache().user(*user_id).is_none_or(|user| !user.bot),
                 })
                 .map(|(user_id, _)| *user_id)
                 .collect()
