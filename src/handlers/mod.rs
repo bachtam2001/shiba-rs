@@ -1,9 +1,10 @@
 use crate::{
+    game::Games,
     models::{guild::Guilds, playing::Playing},
     player,
 };
 use serenity::{
-    all::{ChannelId, GuildId},
+    all::{ChannelId, GuildId, Message},
     async_trait,
     model::{prelude::Ready, voice::VoiceState},
     prelude::{Context, EventHandler},
@@ -21,6 +22,8 @@ pub mod track_error;
 pub struct SerenityEventHandler {
     pub playing: Arc<RwLock<HashMap<GuildId, Playing>>>,
     pub guild_data: Arc<Guilds>,
+    /// The running game of guess the song, which reads what players type.
+    pub games: Games,
 }
 
 #[async_trait]
@@ -43,6 +46,13 @@ impl EventHandler for SerenityEventHandler {
         };
         self.on_voice_state(ctx, new, guild_id)
             .instrument(info_span!("voice_update", guild = %guild_id))
+            .await;
+    }
+
+    /// A message may be a guess of the game running in its server.
+    async fn message(&self, _ctx: Context, message: Message) {
+        crate::game::on_message(&self.games, &message)
+            .instrument(info_span!("guess", guild = ?message.guild_id))
             .await;
     }
 }

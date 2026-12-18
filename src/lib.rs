@@ -8,6 +8,7 @@ pub mod cli;
 pub mod commands;
 pub mod db;
 pub mod deps;
+pub mod game;
 pub mod handlers;
 pub mod log;
 pub mod message;

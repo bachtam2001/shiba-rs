@@ -49,7 +49,9 @@ pub fn clean_title(title: &str) -> String {
 
 /// Drop every `[..]` and `(..)` span, brackets included. An unbalanced bracket drops
 /// what is left of the title after it, which beats searching for a stray `(`.
-fn drop_brackets(title: &str) -> String {
+///
+/// Shared with [`crate::game::matching`], which normalizes a guess the same way.
+pub(crate) fn drop_brackets(title: &str) -> String {
     let mut kept = String::with_capacity(title.len());
     // What kind of span is open, so its closing half is dropped too.
     let mut open: Option<char> = None;
@@ -78,7 +80,9 @@ const fn closing_of(open: char) -> char {
 /// Where a `ft.` / `feat.` clause starts: the byte offset of the first such word, which
 /// begins a word of its own. Everything from there on is a credit, not part of the song's
 /// name. The text is expected to be collapsed, so every word is followed by one space.
-fn feature_start(text: &str) -> Option<usize> {
+///
+/// Shared with [`crate::game::matching`], which cuts a `ft.` clause off a title too.
+pub(crate) fn feature_start(text: &str) -> Option<usize> {
     let mut offset = 0;
 
     for word in text.split(' ') {

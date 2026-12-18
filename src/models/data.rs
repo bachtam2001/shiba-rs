@@ -1,5 +1,6 @@
 use super::{guild::Guilds, playing::Playing};
 use crate::{
+    game::Games,
     message::template::Templates,
     models::{config::TurtoConfig, help::HelpConfig},
 };
@@ -13,6 +14,8 @@ pub struct Data {
     /// The one `shiba.db` every write goes to.
     pub db: sqlx::sqlite::SqlitePool,
     pub playing: Arc<RwLock<HashMap<GuildId, Playing>>>,
+    /// The running game of guess the song, one per server, for the session only.
+    pub games: Games,
     pub config: Arc<TurtoConfig>,
     pub help: HelpConfig,
     pub templates: Templates,

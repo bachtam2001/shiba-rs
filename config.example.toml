@@ -29,6 +29,9 @@ prefix = ">"
 # The channels `>delete` may run in
 purge_channels = [899925135279132683, 789157458647711785, 791112384924090389]
 
+# The playlist `>guess start` takes its songs from when no playlist is given, one YouTube playlist link
+#guess_playlist = "https://www.youtube.com/playlist?list=PLxxxxxxx"
+
 # Where each server's confessions are posted: one `server id = channel id` line per server
 [shiba.confession_channels]
 447040511681757184 = 932706258102919238

@@ -81,6 +81,8 @@ define_config! {
         pub confession_channels: HashMap<GuildId, ChannelId> = HashMap::from([
             (GuildId::new(447040511681757184), ChannelId::new(932706258102919238)),
         ]),
+        /// The playlist `>guess start` takes its songs from when none is given, per server
+        pub guess_playlist: Option<String> = None,
         /// The channels `>delete` may run in
         pub purge_channels: Vec<ChannelId> = vec![
             ChannelId::new(899925135279132683),

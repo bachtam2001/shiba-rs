@@ -153,6 +153,7 @@ impl Cli {
             help,
             templates,
             playing: Default::default(),
+            games: Default::default(),
         };
 
         let ytdlp = data.config.ytdlp.clone();

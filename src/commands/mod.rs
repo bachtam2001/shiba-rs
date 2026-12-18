@@ -8,6 +8,7 @@ mod back;
 mod ban;
 mod clear;
 mod grab;
+pub mod guess;
 mod help;
 mod insert;
 mod join;
