@@ -14,6 +14,6 @@ WORKDIR /app
 RUN apk add --no-cache ca-certificates libstdc++ libgcc
 
 # copy bot binary
-COPY --from=builder /build/target/release/turto .
+COPY --from=builder /build/target/release/shiba .
 
-ENTRYPOINT ["/app/turto"]
+ENTRYPOINT ["/app/shiba"]

@@ -10,6 +10,15 @@ description = "turto is a simple, easy-to-use and customizable Discord music bot
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+# The program is Shiba, the library keeps turto's name so upstream stays easy to merge.
+[lib]
+name = "turto"
+path = "src/lib.rs"
+
+[[bin]]
+name = "shiba"
+path = "src/main.rs"
+
 [workspace]
 members = ["turto-macros"]
 

@@ -1,0 +1,106 @@
+//! What the instruction files have to promise: `.env.example` lists every variable the
+//! bot reads and holds no values of its own, and the README tells a new owner where the
+//! prefix comes from and which music command replaced which old one.
+
+use std::path::Path;
+
+/// Read a file from the repository root. Tests run with the manifest directory as the
+/// working directory, but `env!` keeps it working from anywhere.
+fn read(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|err| panic!("{} could not be read: {err}", path.display()))
+}
+
+/// Every variable the bot reads is present in `.env.example`, as `NAME=` on its own line.
+#[test]
+fn the_env_example_lists_every_variable() {
+    let env_example = read(".env.example");
+
+    for name in [
+        "DISCORD_TOKEN",
+        "PREFIX",
+        "LOG_CHANNEL",
+        "REDDIT_CLIENT_ID",
+        "REDDIT_CLIENT_SECRET",
+        "TENOR_API_KEY",
+    ] {
+        assert!(
+            env_example
+                .lines()
+                .any(|line| line.trim_end() == format!("{name}=")),
+            "{name} is missing from .env.example"
+        );
+    }
+}
+
+/// The example file is committed, so it carries no token, channel id or key of its own.
+#[test]
+fn the_env_example_carries_no_values() {
+    for line in read(".env.example").lines() {
+        let line = line.trim_end();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+
+        let (name, value) = line
+            .split_once('=')
+            .unwrap_or_else(|| panic!("`{line}` is neither a comment nor `NAME=value`"));
+
+        assert!(
+            value.trim().is_empty(),
+            "`{name}` still has the value `{}`, no real token or id may be committed",
+            value.trim()
+        );
+    }
+}
+
+/// The prefix is not hardcoded: it comes from `PREFIX` in `.env`, and the README says so.
+#[test]
+fn the_readme_names_where_the_prefix_comes_from() {
+    let readme = read("README.md");
+
+    assert!(
+        readme.contains("PREFIX"),
+        "the README must say the prefix comes from PREFIX"
+    );
+    assert!(
+        readme.contains(".env"),
+        "the README must point at the .env file"
+    );
+    assert!(
+        readme.contains(">"),
+        "the README must give the default prefix"
+    );
+}
+
+/// A setup guide, and the mapping from the old Shiba music commands to the new names.
+#[test]
+fn the_readme_covers_setup_and_the_old_music_names() {
+    let readme = read("README.md");
+    let lower = readme.to_lowercase();
+
+    // The intent is written the way the Developer Portal spells it, so compare loosely.
+    assert!(
+        lower.contains("message content"),
+        "the README must tell the owner to turn on the Message Content Intent"
+    );
+
+    for expected in [
+        "config.toml",
+        "/play",
+        "/playwhat",
+        "/repeat",
+        "/playlist",
+        "/join",
+        "p",
+        "loop",
+        "queue",
+        "summon",
+    ] {
+        assert!(
+            readme.contains(expected),
+            "the README is missing `{expected}`"
+        );
+    }
+}
