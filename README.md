@@ -226,6 +226,7 @@ gõ như vậy (ví dụ `>fw`, `>undo`).
 | `/removeabsent` | `rmabsent` | Xoá bài của mấy người không còn ở voice channel |
 | `/autoplay [on|off]` | | Hàng đợi hết thì phát tiếp từ bản mix YouTube của bài vừa nghe; không nhập gì thì đổi trạng thái hiện tại |
 | `/lyrics [tên bài]` | | Lời bài đang phát, hoặc của một bài bạn nêu tên |
+| `/collection save\|load\|list\|show\|add\|delete\|rename` | `pl` | Playlist riêng của bạn: lưu bài đang phát và hàng đợi, nạp lại sau (`load <tên> [@chủ]` nạp được của người khác) |
 
 Đoán bài hát thì có mấy cách gọi; các tên trong cột **Alias** là lệnh prefix, vì game này vốn của bot Python cũ:
 
