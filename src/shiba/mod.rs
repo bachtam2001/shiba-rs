@@ -4,8 +4,11 @@
 //! `/help`, which Discord caps at 25 choices, and turto already uses 20. [`commands`]
 //! returns them so [`crate::bot`] can append them to turto's list.
 
+pub mod admin;
 pub mod fun;
 pub mod images;
+pub mod random;
+pub mod reddit;
 pub mod text;
 
 use crate::models::{alias::Command, alias::Context, error::CommandError};
@@ -36,6 +39,16 @@ pub fn commands() -> Vec<Command> {
         images::luvu(),
         images::hugmeuwu(),
         images::kkk(),
+        random::roll(),
+        random::rollroom(),
+        random::listroom(),
+        random::choose(),
+        random::remain_turn(),
+        admin::help(),
+        admin::remove_msg(),
+        admin::createvote(),
+        reddit::meme(),
+        reddit::mademeuwu(),
     ]
 }
 

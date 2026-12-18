@@ -1,6 +1,7 @@
 use crate::{
     message::TurtoMessageKind::BannedUserResponse,
     models::{alias::Context, error::CommandError},
+    shiba,
     utils::turto_say,
 };
 use std::{future::Future, pin::Pin};
@@ -45,6 +46,9 @@ pub fn pre_command(ctx: Context<'_>) -> Pin<Box<dyn Future<Output = ()> + Send +
 
     let fut = async move {
         ctx.set_invocation_data(command_span_inner).await;
+        // Shiba writes every command it is given into its log channel, errors included,
+        // so the log is posted before the command runs.
+        shiba::admin::log_invocation(ctx).await;
     };
 
     Box::pin(fut.instrument(command_span))
