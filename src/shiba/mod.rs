@@ -5,6 +5,7 @@
 //! returns them so [`crate::bot`] can append them to turto's list.
 
 pub mod admin;
+pub mod confession;
 pub mod fun;
 pub mod images;
 pub mod random;
@@ -49,6 +50,7 @@ pub fn commands() -> Vec<Command> {
         admin::createvote(),
         reddit::meme(),
         reddit::mademeuwu(),
+        confession::confession(),
     ]
 }
 
