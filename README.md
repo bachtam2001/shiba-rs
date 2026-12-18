@@ -227,6 +227,8 @@ gõ như vậy (ví dụ `>fw`, `>undo`).
 | `/autoplay [on|off]` | | Hàng đợi hết thì phát tiếp từ bản mix YouTube của bài vừa nghe; không nhập gì thì đổi trạng thái hiện tại |
 | `/lyrics [tên bài]` | | Lời bài đang phát, hoặc của một bài bạn nêu tên |
 | `/collection save\|load\|list\|show\|add\|delete\|rename` | `pl` | Playlist riêng của bạn: lưu bài đang phát và hàng đợi, nạp lại sau (`load <tên> [@chủ]` nạp được của người khác) |
+| `/search <tên> [playlist]` | | Tìm 5 kết quả rồi bấm số để xếp kết quả đó vào hàng đợi; chữ `playlist` cuối cùng thì tìm playlist |
+| `/radio <tên đài>` | | Phát một đài trực tiếp theo tên, tra trên radio-browser (`>radio vov` mở VOV1, `>radio vov3` mở VOV3); cần `ffmpeg` như mọi nguồn phát trực tiếp |
 
 Đoán bài hát thì có mấy cách gọi; các tên trong cột **Alias** là lệnh prefix, vì game này vốn của bot Python cũ:
 

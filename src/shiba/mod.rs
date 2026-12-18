@@ -57,6 +57,8 @@ pub fn commands() -> Vec<Command> {
         crate::commands::guess::command(),
         crate::commands::guess::stopguess(),
         crate::commands::guess::gskip(),
+        crate::commands::radio::command(),
+        crate::commands::search::command(),
     ]
 }
 
