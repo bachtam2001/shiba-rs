@@ -8,6 +8,7 @@ mod back;
 mod backward;
 mod ban;
 mod clear;
+pub mod collection;
 pub mod filter;
 mod forward;
 mod grab;

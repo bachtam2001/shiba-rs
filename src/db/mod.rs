@@ -241,7 +241,7 @@ fn imported_path(path: &Path) -> std::path::PathBuf {
 
 /// A Discord id is a `u64` and the column is a signed integer: keep the bits, not the
 /// value, so an id above `i64::MAX` round-trips.
-fn bitcast(id: u64) -> i64 {
+pub(crate) fn bitcast(id: u64) -> i64 {
     id as i64
 }
 

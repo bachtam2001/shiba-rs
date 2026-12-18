@@ -1,5 +1,6 @@
 pub mod alias;
 pub mod autoleave;
+pub mod collections;
 pub mod command;
 pub mod config;
 pub mod data;
