@@ -24,6 +24,7 @@
 [default]
 not_playing = "Có bài nào đang phát đâu má... <:voli:784077759001526272>"
 user_not_in_voice_channel = "Join vô voice channel đi rồi hãy kêu tao vào. <:hutthuoc:779543902617206804>"
+voice_channel_not_found = "Không thấy voice channel nào tên `{voice_channel}` hết. Nhắc mention, id hay tên voice channel đi <:hutthuoc:779543902617206804>"
 bot_not_in_voice_channel = "Có trong voice đâu mà đòi thoát ra má? <:voli:784077759001526272>"
 different_voice_channel = "Tao đang ở {bot_voice_channel}, vô đó rồi hãy kêu má <:triggerred:780123687541145620>"
 play = "▶️ {title}"

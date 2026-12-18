@@ -123,6 +123,9 @@ pub async fn skipto(
 
     ctx.defer().await?;
 
+    // A live stream behind an empty queue is not a quiet channel to leave.
+    let live = skipped.is_live();
+
     // The items before `position` are the ones being skipped over; the one at
     // `position` is what plays next.
     let next = {
@@ -157,8 +160,10 @@ pub async fn skipto(
             .config
             .auto_leave;
         if auto_leave.leaves_on_empty_queue() {
-            let mut call = call.lock().await;
-            player::leave(&mut call, guild_id).await;
+            // The same idle wait as a track that ended on its own: an empty queue leaves
+            // the channel after the idle time, not at once.
+            let play = PlayContext::try_from(ctx)?;
+            play.idle.schedule(&play, call, live).await;
         }
         turto_say(ctx, Skip { title: None }).await?;
     }

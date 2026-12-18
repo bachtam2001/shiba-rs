@@ -25,6 +25,12 @@ impl<'a> TurtoMessage<'a> {
 pub enum TurtoMessageKind<'a> {
     NotPlaying,
     UserNotInVoiceChannel,
+    /// `/join` was given a channel that is not a voice channel, or that no channel is
+    /// named after. The argument is what the caller typed, so the reply must not let it
+    /// ping anyone.
+    VoiceChannelNotFound {
+        channel: &'a str,
+    },
     BotNotInVoiceChannel,
     DifferentVoiceChannel {
         bot: ChannelId,
@@ -160,6 +166,9 @@ impl Display for TurtoMessage<'_> {
         match self.kind {
             NotPlaying => render!(NotPlaying),
             UserNotInVoiceChannel => render!(UserNotInVoiceChannel),
+            VoiceChannelNotFound { channel } => {
+                render!(VoiceChannelNotFound, ("voice_channel", channel))
+            }
             BotNotInVoiceChannel => render!(BotNotInVoiceChannel),
             DifferentVoiceChannel { bot } => {
                 render!(DifferentVoiceChannel, ("bot_voice_channel", bot.mention()))

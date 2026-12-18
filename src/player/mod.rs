@@ -11,6 +11,7 @@
 //! [`Playlist`](crate::models::playlist::Playlist).)
 
 use crate::{
+    game::Games,
     handlers::{track_end::TrackEndHandler, track_error::TrackErrorHandler},
     models::{
         alias::Context,
@@ -18,6 +19,7 @@ use crate::{
         guild::{Guilds, data::push_history},
         playing::Playing,
     },
+    player::idle::IdleLeaves,
     ytdl::{YouTubeDl, YouTubeDlError, YouTubeDlMetadata},
 };
 use serenity::all::GuildId;
@@ -30,6 +32,7 @@ use tokio::sync::{Mutex, RwLock};
 use tracing::{Instrument, instrument};
 
 pub mod autoplay;
+pub mod idle;
 pub mod vote;
 
 /// Start streaming `ytdlfile` on `call`, returning its metadata -- used by the
@@ -60,6 +63,10 @@ async fn spawn_playback(
     input: Input,
     ytdlfile: YouTubeDl,
 ) {
+    // Whatever starts playing ends the idle countdown, which only leaves while the
+    // channel has been quiet for [`idle::IDLE_LEAVE`].
+    ctx.idle.cancel(ctx.guild_id).await;
+
     let volume = ctx.data.entry(ctx.guild_id).or_default().config.volume;
     let track = Track::from(input).volume(*volume);
     let track_handle = {
@@ -168,9 +175,11 @@ pub async fn advance(ctx: PlayContext, call: Arc<Mutex<Call>>, current: YouTubeD
     }
 
     if auto_leave.leaves_on_empty_queue() {
-        tracing::info!("queue empty; auto-leaving");
-        let mut call = call.lock().await;
-        leave(&mut call, ctx.guild_id).await;
+        // Shiba waited three minutes with an empty queue before leaving, and the wait ends
+        // as soon as a song starts. A live stream behind an empty queue is not a quiet
+        // channel, so it stays; neither does a server with a game running.
+        tracing::info!("queue empty; waiting out the idle time before leaving");
+        ctx.idle.schedule(&ctx, call, current.is_live()).await;
     }
 }
 
@@ -197,6 +206,10 @@ pub struct PlayContext {
     pub playing: Arc<RwLock<HashMap<GuildId, Playing>>>,
     /// The database, for the write every queue change is followed by.
     pub db: sqlx::sqlite::SqlitePool,
+    /// The running game of guess the song, which keeps its server in a voice channel.
+    pub games: Games,
+    /// The idle countdowns, cancelled by everything that starts playback.
+    pub idle: IdleLeaves,
 }
 
 impl TryFrom<Context<'_>> for PlayContext {
@@ -209,6 +222,8 @@ impl TryFrom<Context<'_>> for PlayContext {
             data: value.data().guilds.clone(),
             playing: value.data().playing.clone(),
             db: value.data().db.clone(),
+            games: value.data().games.clone(),
+            idle: value.data().idle.clone(),
         })
     }
 }

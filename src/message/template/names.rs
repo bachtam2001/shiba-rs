@@ -6,6 +6,7 @@ use strum::{AsRefStr, EnumCount, EnumIter, EnumString};
 pub enum TemplateName {
     NotPlaying,
     UserNotInVoiceChannel,
+    VoiceChannelNotFound,
     BotNotInVoiceChannel,
     DifferentVoiceChannel,
     Play,
@@ -61,6 +62,9 @@ impl TemplateName {
         match self {
             NotPlaying => Template::parse("Not playing now."),
             UserNotInVoiceChannel => Template::parse("You are not in a voice channel."),
+            VoiceChannelNotFound => {
+                Template::parse("There is no voice channel called `{voice_channel}`.")
+            }
             BotNotInVoiceChannel => Template::parse("turto is not in a voice channel."),
             DifferentVoiceChannel => Template::parse("You are not in {bot_voice_channel}"),
             Play => Template::parse("▶️ {title}"),

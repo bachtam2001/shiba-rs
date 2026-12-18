@@ -2,6 +2,7 @@ use crate::{
     game::Games,
     models::{guild::Guilds, playing::Playing},
     player,
+    player::idle::IdleLeaves,
 };
 use serenity::{
     all::{ChannelId, GuildId, Message},
@@ -24,6 +25,9 @@ pub struct SerenityEventHandler {
     pub guild_data: Arc<Guilds>,
     /// The running game of guess the song, which reads what players type.
     pub games: Games,
+    /// The idle leave countdowns, stopped by every leave so none fires for a channel the
+    /// bot has already left.
+    pub idle: IdleLeaves,
 }
 
 #[async_trait]
@@ -74,6 +78,8 @@ impl SerenityEventHandler {
                 }
                 drop(removed);
             }
+
+            self.idle.cancel(guild_id).await;
             return;
         }
 
@@ -111,6 +117,8 @@ impl SerenityEventHandler {
             // the cache guard must drop before the await below
         };
         if !others_present {
+            // Leaving now, so the countdown that may still be running is stopped with it.
+            self.idle.cancel(guild_id).await;
             player::leave(&mut call, guild_id).await;
         }
     }

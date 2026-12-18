@@ -48,6 +48,7 @@ impl Turto {
             playing: data.playing.clone(),
             guild_data: data.guilds.clone(),
             games: data.games.clone(),
+            idle: data.idle.clone(),
         };
         let framework = Framework::builder()
             .setup(|ctx, _ready, framework| {

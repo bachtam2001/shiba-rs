@@ -103,6 +103,9 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
 
     ctx.defer().await?;
 
+    // A live stream behind an empty queue is not a quiet channel to leave.
+    let live = skipped.is_live();
+
     let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
     // A skipped song counts as played, so `/back` right after a skip returns to it.
     crate::models::guild::data::push_history(&mut guild_data.history, skipped);
@@ -126,8 +129,10 @@ pub async fn skip(ctx: Context<'_>) -> Result<(), CommandError> {
             .config
             .auto_leave;
         if auto_leave.leaves_on_empty_queue() {
-            let mut call = call.lock().await;
-            player::leave(&mut call, guild_id).await;
+            // The same idle wait as a track that ended on its own: an empty queue leaves
+            // the channel after the idle time, not at once.
+            let play = PlayContext::try_from(ctx)?;
+            play.idle.schedule(&play, call, live).await;
         }
         turto_say(ctx, Skip { title: None }).await?;
     }

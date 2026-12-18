@@ -24,6 +24,11 @@ impl Playlist {
         Playlist(VecDeque::<YouTubeDl>::new())
     }
 
+    /// Whether the queue has nothing left in it.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn pop_front(&mut self) -> Option<YouTubeDl> {
         let front = self.0.pop_front();
         self.prefetch_front();

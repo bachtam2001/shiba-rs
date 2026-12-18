@@ -64,7 +64,10 @@ url = "Link hay tên bài hát muốn thêm vào đầu hàng đợi"
 
 [default.join]
 short_description = "Kêu Shiba vào voice channel bạn đang ở."
-description = "Kêu Shiba vào voice channel bạn đang ở. Nếu Shiba đang ở một voice channel khác thì không có gì xảy ra."
+description = """Kêu Shiba vào voice channel bạn đang ở. Nếu Shiba đang ở một voice channel khác thì không có gì xảy ra.
+Nhập `channel` thì Shiba vào đúng voice channel đó: nhắc cái mention, cái id hay tên voice channel, không cần đúng chữ hoa chữ thường."""
+[default.join.parameters]
+channel = "Tùy chọn, voice channel muốn vào: mention, id hay tên, không cần đúng chữ hoa chữ thường"
 
 [default.leave]
 short_description = "Cho Shiba rời voice channel hiện tại."
@@ -125,9 +128,10 @@ to_which = "Tùy chọn, nếu có thì xoá hết bài từ `which` tới `to_w
 
 [default.repeat]
 short_description = "Bật hoặc tắt lặp lại bài."
-description = "Bật (`on`) hoặc tắt (`off`) lặp lại bài. Khi bật, Shiba phát lại đúng bài đang phát."
+description = """Bật (`on`) hoặc tắt (`off`) lặp lại bài. Khi bật, Shiba phát lại đúng bài đang phát.
+Không nhập gì thì đảo ngược trạng thái hiện tại của server, giống `>loop` ngày trước."""
 [default.repeat.parameters]
-toggle = "`on` hay `off` để bật hoặc tắt lặp lại"
+toggle = "`on` hay `off` để bật hoặc tắt lặp lại; không nhập gì thì đảo ngược trạng thái đang có"
 
 [default.replay]
 short_description = "Nghe lại bài đang phát từ đầu."
