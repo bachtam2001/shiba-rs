@@ -245,7 +245,7 @@ pub(crate) fn bitcast(id: u64) -> i64 {
     id as i64
 }
 
-fn uncast(id: i64) -> u64 {
+pub(crate) fn uncast(id: i64) -> u64 {
     id as u64
 }
 

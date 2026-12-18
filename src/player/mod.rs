@@ -18,10 +18,12 @@ use crate::{
         error::CommandError,
         guild::{Guilds, data::push_history, repeat::RepeatMode},
         playing::Playing,
+        stats,
     },
     player::idle::IdleLeaves,
     ytdl::{YouTubeDl, YouTubeDlError, YouTubeDlMetadata},
 };
+use chrono::Utc;
 use serenity::all::GuildId;
 use songbird::{Call, Event, TrackEvent, input::Input, tracks::Track};
 use std::{
@@ -29,7 +31,7 @@ use std::{
     sync::Arc,
 };
 use tokio::sync::{Mutex, RwLock};
-use tracing::{Instrument, instrument};
+use tracing::{Instrument, error, instrument};
 
 pub mod autoplay;
 pub mod filters;
@@ -72,9 +74,50 @@ pub async fn play_from(
     let filters = ctx.data.entry(ctx.guild_id).or_default().filters.clone();
 
     let (meta, input) = ytdlfile.play_with(&filters, start).await?;
+
+    // A song that starts is a song somebody is listening to, so it is remembered for
+    // `>topsongs` and `/profile`. The write is spawned, so playback never waits on SQLite,
+    // and a failed row is logged rather than made to fail the command.
+    if ctx.listening {
+        let play = stats::Play {
+            at: Utc::now().timestamp(),
+            // The watch page, not a signed link that dies within hours.
+            url: meta
+                .webpage_url
+                .as_deref()
+                .filter(|url| !url.is_empty())
+                .unwrap_or_else(|| ytdlfile.url())
+                .to_owned(),
+            title: meta
+                .title
+                .as_deref()
+                .filter(|title| !title.is_empty())
+                .or_else(|| ytdlfile.title())
+                .unwrap_or_default()
+                .to_owned(),
+            requester: ytdlfile.requester(),
+            // A live stream has no length, so nothing is counted for it.
+            secs: stats::played_secs(meta.duration),
+        };
+
+        log_play(&ctx, play);
+    }
+
     tokio::spawn(spawn_playback(ctx, call, input, ytdlfile).in_current_span());
 
     Ok(meta)
+}
+
+/// Write one started song into `plays` on its own task, so playback is never held up by it.
+fn log_play(ctx: &PlayContext, play: stats::Play) {
+    let db = ctx.db.clone();
+    let guild = ctx.guild_id;
+
+    tokio::spawn(async move {
+        if let Err(error) = stats::log_play(&db, guild, &play).await {
+            error!(error = ?error, guild = %guild, "failed to remember a played song");
+        }
+    });
 }
 
 /// Wire an opened `input` into songbird: stop whatever is playing, start the new
@@ -294,6 +337,10 @@ pub struct PlayContext {
     pub playing: Arc<RwLock<HashMap<GuildId, Playing>>>,
     /// The database, for the write every queue change is followed by.
     pub db: sqlx::sqlite::SqlitePool,
+    /// Whether a song started here counts as listening, so it is remembered for
+    /// `>topsongs` and `/profile`. A clip of a guess-the-song round is played for the
+    /// players to guess, not listened to, so a game turns this off.
+    pub listening: bool,
     /// The running game of guess the song, which keeps its server in a voice channel.
     pub games: Games,
     /// The idle countdowns, cancelled by everything that starts playback.
@@ -310,6 +357,7 @@ impl TryFrom<Context<'_>> for PlayContext {
             data: value.data().guilds.clone(),
             playing: value.data().playing.clone(),
             db: value.data().db.clone(),
+            listening: true,
             games: value.data().games.clone(),
             idle: value.data().idle.clone(),
         })

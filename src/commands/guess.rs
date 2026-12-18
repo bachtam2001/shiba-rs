@@ -20,7 +20,7 @@ use crate::{
         self, Game, Guess, SkipVotes, StopSignal, hint, matching, score,
         source::{self, Source},
     },
-    models::{alias::Command, alias::Context, error::CommandError},
+    models::{alias::Command, alias::Context, error::CommandError, stats},
     player::{self, PlayContext},
     shiba,
     utils::{
@@ -471,7 +471,10 @@ async fn play_rounds(
     guesses: &mut Receiver<Guess>,
 ) -> Result<(), CommandError> {
     let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
-    let play = PlayContext::try_from(ctx)?;
+    // The songs of a round are clips the players guess at, not songs they listen to, so
+    // they are not remembered as plays.
+    let mut play = PlayContext::try_from(ctx)?;
+    play.listening = false;
     let mut played = HashSet::new();
 
     // Cloned out of the game so no guard is held while a round is played and posted.
@@ -559,7 +562,7 @@ async fn play_rounds(
                     ctx,
                     &format!(
                         "Đúng rồi! {} +{points} điểm <:pikachu_smile:767261524879867914>",
-                        name_of(ctx, winner.user)
+                        shiba::display_name(ctx, winner.user)
                     ),
                 )
                 .await?;
@@ -782,11 +785,20 @@ async fn skip_of(ctx: Context<'_>, guild_id: GuildId) -> Option<SkipVotes> {
         .map(|game| game.skip.clone())
 }
 
-/// Add `points` to a player, on the running game.
+/// Add `points` to a player, on the running game and in the database, where `/profile` and
+/// `/leaderboard` read them.
 async fn score(ctx: Context<'_>, guild_id: GuildId, user: UserId, points: u32) {
+    // The game guard is dropped before the database is written: the map is shared by every
+    // server, and a guard held across an await blocks every writer of that shard.
     let mut games = ctx.data().games.write().await;
     if let Some(game) = games.get_mut(&guild_id) {
         *game.scores.entry(user).or_default() += points;
+    }
+    drop(games);
+
+    // The points of a won round are kept, so the leaderboard outlives the game.
+    if let Err(error) = stats::add_points(&ctx.data().db, guild_id, user, points).await {
+        warn!(error = ?error, "guess points were not stored");
     }
 }
 
@@ -808,7 +820,7 @@ async fn scores_of(ctx: Context<'_>, guild_id: GuildId) -> String {
 
         game.scores
             .iter()
-            .map(|(user, points)| (name_of(ctx, *user), *points))
+            .map(|(user, points)| (shiba::display_name(ctx, *user), *points))
             .collect()
     };
 
@@ -818,26 +830,6 @@ async fn scores_of(ctx: Context<'_>, guild_id: GuildId) -> String {
         .collect();
 
     game::scoreboard(&pairs)
-}
-
-/// How a player is shown on the scoreboard: their display name where they are in the
-/// server, their Discord name otherwise.
-fn name_of(ctx: Context<'_>, user: UserId) -> String {
-    let from_server = ctx.guild().and_then(|guild| {
-        guild
-            .members
-            .get(&user)
-            .map(|member| member.display_name().to_owned())
-    });
-
-    if let Some(name) = from_server {
-        return name;
-    }
-
-    ctx.cache()
-        .user(user)
-        .map(|user| user.name.clone())
-        .unwrap_or_else(|| user.get().to_string())
 }
 
 /// The artist a song is guessed against: yt-dlp's artist when the upload has one, the

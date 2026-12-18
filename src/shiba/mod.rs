@@ -14,7 +14,7 @@ pub mod text;
 
 use crate::models::{alias::Command, alias::Context, error::CommandError};
 use poise::CreateReply;
-use serenity::all::{CreateAllowedMentions, CreateEmbed, MessageId};
+use serenity::all::{CreateAllowedMentions, CreateEmbed, MessageId, UserId};
 use tracing::warn;
 
 /// Every Shiba command, to be appended to turto's command list.
@@ -57,9 +57,34 @@ pub fn commands() -> Vec<Command> {
         crate::commands::guess::command(),
         crate::commands::guess::stopguess(),
         crate::commands::guess::gskip(),
+        crate::commands::profile::command(),
         crate::commands::radio::command(),
         crate::commands::search::command(),
+        crate::commands::topsongs::command(),
+        crate::commands::leaderboard::command(),
     ]
+}
+
+/// How one person is shown in a reply: their display name where they are in the server,
+/// their Discord name otherwise, and their id when the cache knows nothing about them.
+///
+/// The name carries no mention, so it pings nobody.
+pub fn display_name(ctx: Context<'_>, user: UserId) -> String {
+    let from_server = ctx.guild().and_then(|guild| {
+        guild
+            .members
+            .get(&user)
+            .map(|member| member.display_name().to_owned())
+    });
+
+    if let Some(name) = from_server {
+        return name;
+    }
+
+    ctx.cache()
+        .user(user)
+        .map(|user| user.name.clone())
+        .unwrap_or_else(|| user.get().to_string())
 }
 
 /// Post `text` as Shiba: clipped to what Discord accepts, and with nobody pinged.

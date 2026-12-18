@@ -10,4 +10,5 @@ pub mod help;
 pub mod playing;
 pub mod playlist;
 pub mod queue_item;
+pub mod stats;
 pub mod toggle;

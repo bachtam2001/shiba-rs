@@ -229,6 +229,11 @@ gõ như vậy (ví dụ `>fw`, `>undo`).
 | `/collection save\|load\|list\|show\|add\|delete\|rename` | `pl` | Playlist riêng của bạn: lưu bài đang phát và hàng đợi, nạp lại sau (`load <tên> [@chủ]` nạp được của người khác) |
 | `/search <tên> [playlist]` | | Tìm 5 kết quả rồi bấm số để xếp kết quả đó vào hàng đợi; chữ `playlist` cuối cùng thì tìm playlist |
 | `/radio <tên đài>` | | Phát một đài trực tiếp theo tên, tra trên radio-browser (`>radio vov` mở VOV1, `>radio vov3` mở VOV3); cần `ffmpeg` như mọi nguồn phát trực tiếp |
+| `/profile [@người]` | `me` | Mấy bài một người đã kêu, thời gian nghe được, top 5 bài và điểm đoán bài của họ |
+| `/topsongs [week\|month\|all]` | `top` | Mấy bài server nghe nhiều nhất, trong tuần (7 ngày), tháng (30 ngày) hay tất cả |
+| `/leaderboard` | `lb` | Bảng 10 người có điểm đoán bài cao nhất của server |
+
+Mỗi bài bắt đầu phát là một lần nghe, được ghi lại trong `shiba.db` (bảng `plays`) để mấy lệnh trên đếm được; clip của game đoán bài thì không, vì không ai nghe nó.
 
 Đoán bài hát thì có mấy cách gọi; các tên trong cột **Alias** là lệnh prefix, vì game này vốn của bot Python cũ:
 
