@@ -37,7 +37,10 @@ pub fn pre_command(ctx: Context<'_>) -> Pin<Box<dyn Future<Output = ()> + Send +
     let user = ctx.author().id;
     let id = ctx.id();
 
-    let command_span = if let Some(guild) = ctx.guild_id() {
+    // A confession never names its author, not even in the log file.
+    let command_span = if !shiba::admin::should_log(command) {
+        info_span!("command", command)
+    } else if let Some(guild) = ctx.guild_id() {
         info_span!("command", command, %user, %guild, id)
     } else {
         info_span!("command", command, %user)

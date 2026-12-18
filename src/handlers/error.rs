@@ -27,8 +27,13 @@ async fn handle_error(
         }
         FrameworkError::Command { ctx, error, .. } => {
             let command = ctx.invocation_string();
-            let user = ctx.author().id;
-            tracing::error!(?error, command, %user, "error occurred in command");
+            if crate::shiba::admin::should_log(&ctx.command().name) {
+                let user = ctx.author().id;
+                tracing::error!(?error, command, %user, "error occurred in command");
+            } else {
+                // A confession never names its author, not even in the log file.
+                tracing::error!(?error, "error occurred in a confession");
+            }
 
             let mentions = CreateAllowedMentions::new()
                 .everyone(false)
