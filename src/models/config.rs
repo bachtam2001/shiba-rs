@@ -94,6 +94,25 @@ define_config! {
     }
 }
 
+impl ShibaConfig {
+    /// `PREFIX` and `LOG_CHANNEL` from `.env` win over `config.toml`; empty values are ignored.
+    pub fn apply_env(&mut self, get: impl Fn(&str) -> Option<String>) {
+        let get = |key| {
+            get(key)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        if let Some(prefix) = get("PREFIX") {
+            self.prefix = prefix;
+        }
+        match get("LOG_CHANNEL").map(|v| v.parse::<u64>()) {
+            Some(Ok(id)) if id != 0 => self.log_channel = Some(ChannelId::new(id)),
+            Some(_) => tracing::warn!("LOG_CHANNEL is not a channel id; ignored"),
+            None => {}
+        }
+    }
+}
+
 define_config! {
     /// The config of the yt-dlp sidecar, corresponding to the `[ytdlp]` table of `config.toml`
     pub struct YtdlpConfig {
@@ -149,6 +168,27 @@ mod tests {
 
     /// Shiba's settings are the ids the Python bot hardcoded, so a config that says
     /// nothing about `[shiba]` still gets them.
+    #[test]
+    fn env_overrides_prefix_and_log_channel() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |key: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let mut shiba = ShibaConfig::default();
+        shiba.apply_env(env(&[("PREFIX", " ! "), ("LOG_CHANNEL", "123")]));
+        assert_eq!(shiba.prefix, "!");
+        assert_eq!(shiba.log_channel, Some(ChannelId::new(123)));
+
+        let mut shiba = ShibaConfig::default();
+        shiba.apply_env(env(&[("PREFIX", ""), ("LOG_CHANNEL", "abc")]));
+        assert_eq!(shiba.prefix, ">", "an empty PREFIX keeps the default");
+        assert_eq!(shiba.log_channel, None, "a bad LOG_CHANNEL is ignored");
+    }
+
     #[test]
     fn shiba_defaults_are_shibas_own_settings() {
         let shiba = ShibaConfig::default();

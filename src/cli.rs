@@ -59,7 +59,10 @@ impl Cli {
         }
 
         let config = match TurtoConfig::load(&self.config) {
-            Ok(config) => config,
+            Ok(mut config) => {
+                config.shiba.apply_env(|key| std::env::var(key).ok());
+                config
+            }
             Err(err) => {
                 error!(error = ?err, path = %self.config.display(), "failed to load config");
                 return;
