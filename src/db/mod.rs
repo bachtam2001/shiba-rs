@@ -54,10 +54,16 @@ pub async fn save_all(pool: &SqlitePool, guilds: &Guilds) -> Result<usize, sqlx:
     let now = Utc::now().timestamp();
     let mut written = 0;
 
-    for entry in guilds.iter() {
+    // Encode first, so no map guard is held across the awaits below.
+    let rows = guilds
+        .iter()
+        .map(|entry| Ok((bitcast(entry.key().get()), encode(entry.value())?)))
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+    for (guild_id, encoded) in rows {
         sqlx::query(UPSERT_GUILD)
-            .bind(bitcast(entry.key().get()))
-            .bind(encode(entry.value())?)
+            .bind(guild_id)
+            .bind(encoded)
             .bind(now)
             .execute(&mut *tx)
             .await?;
@@ -96,14 +102,17 @@ pub async fn save_one(
     guilds: &Guilds,
     guild: GuildId,
 ) -> Result<(), sqlx::Error> {
-    let Some(entry) = guilds.get(&guild) else {
+    // Encode under the map's read lock, then drop it before awaiting the database: a
+    // DashMap guard held across an await blocks every writer of that shard meanwhile.
+    let encoded = match guilds.get(&guild) {
+        Some(entry) => encode(entry.value())?,
         // Nothing to store yet: the map only holds a server once something happened there.
-        return Ok(());
+        None => return Ok(()),
     };
 
     sqlx::query(UPSERT_GUILD)
         .bind(bitcast(guild.get()))
-        .bind(encode(entry.value())?)
+        .bind(encoded)
         .bind(Utc::now().timestamp())
         .execute(pool)
         .await?;
