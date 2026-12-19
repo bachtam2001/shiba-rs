@@ -1,252 +1,301 @@
-# turto
+# Shiba
 
-[English](https://github.com/phoxwupsh/turto/blob/main/README.md) | [繁體中文](https://github.com/phoxwupsh/turto/blob/main/README.zh-Hant.md)
+Một bot Discord đơn giản cho server của tác giả: nhạc, trò chơi và vài lệnh vui, viết bằng Rust
+trên [turto](https://github.com/phoxwupsh/turto) của `phoxwupsh`. Bot thay cho [con bot Python cũ](https://github.com/minhtringuyennn/Shiba-the-house-keeper-DiscordBot), giữ nguyên
+tên, lệnh và cách nói của nó.
 
-turto is a simple, easy-to-use and customizable Discord music bot, especially suitable for self-hosting. Through the following steps, you can have your own turto in minutes.
+Lệnh nhạc dùng slash command (`/play`, `/skip`), còn mấy lệnh khác thì gõ với prefix `>` (`>mock`, `>help`).
+Mấy lệnh nhạc cũng vẫn chạy được với prefix.
 
-## Features
+## Thiết lập
 
-- Zero configuration, out of box
-- Fully customizable multilingual support
-- Deploy within only 5 minutes
-- Support almost all streaming platform (powered by yt-dlp)
-  - Automatic yt-dlp version management
-- Slash commands
+### 1. Tạo bot
 
-## ⚠️Upgrade from older version
+1. Vào [Discord Developer Portal](https://discord.com/developers/applications) → **New Application**.
+2. Mở tab **Bot** → **Reset Token** và copy token lại.
+3. Cùng tab **Bot** đó, ở phần **Privileged Gateway Intents**, bật **MESSAGE CONTENT INTENT**. Không có intent này thì
+   bot không đọc được nội dung tin nhắn, nên mấy lệnh `>mock`, `>shout`, `>confession` sẽ xem mọi tin nhắn là rỗng.
 
-If you are upgrading from version 0.x.x, you might need to kick the bot from your server, and re-invite with steps below.
+### 2. Mời bot vào server
 
-## Deployment
-
-> [!TIP]
-> turto also supports Docker, see [here](https://github.com/phoxwupsh/turto#use-turto-with-docker) if you want to use turto with Docker.
-
-### Download the executable
-
-You can download pre-compiled turto executables from the [release page](https://github.com/phoxwupsh/turto/releases). If the platform that you're using isn't provided, you can also compile it yourself.
-
-#### .env
-
-After you downloaded the executables, you will need to create a `.env` file alongside with, write the below content in it with text editor.
-
-```
-DISCORD_TOKEN=<your Discord token>
-```
-
-You need to paste you **token** right after `DISCORD_TOKEN=`, and save the file. If you don't know what is Token, you can just [seach "discord bot token"](https://www.google.com/search?q=discord+bot+token) and there are a lot of tutorials telling how to do. You also need to turn the **MESSAGE CONTENT INTENT** on, in the same page as you get token.
-
-> [!NOTE]
-> Actually what we need is the environment variable `DISCORD_TOKEN` to be set to your token, you can achieve this is by any kind of method.
-
-### Launch the bot
-
-turto can run without any configuration or settings (except token), but there are still many configuration you can tweak.
-To simply run the turto without any configuration (will use all default) you can simply run with no option.
-
-#### Windows
-
-On Windows you can simply double click the `turto.exe` file then the bot will start working, or you can also use Command Prompt or PowerShell.
-
-```shell
-.\turto
-```
-
-#### Linux/macOS
-
-Make sure the exetuable have execute permission, if not, it can be done by
-
-```shell
-chmod +x turto
-```
-
-And you can start the bot by
-
-```shell
-./turto
-```
-
-### Launch options
-
-You can run with `-?` or `--usage` to see the options, below is the full usage
-
-```
-Usage: turto [OPTIONS]
-
-Options:
-  -?, --usage             show the usage
-      --config <FILE>     path to config file [default: config.toml]
-      --guilds <FILE>     path to guilds data file [default: guilds.json]
-      --help <FILE>       path to help messages file [default: help.toml]
-      --templates <FILE>  path to message templates file [default: templates.toml]
-```
-
-> [!NOTE]
-> If configuration files are not specified, turto will try to use the files with default names in the same directory.
-
-You can specify the configuration or data files you want to use with options like `--config path/to/your/config.toml` or `--guilds path/to/your/guilds.json`.
-
-## Configuration
-
-turto can work without configuration, but you can still tweak turto with some TOML files. 
-We provide some example for the configuration files, which include `zh-TW` language support, you can simply copy them and modify for your needs.
-
-- [`config.toml`](https://github.com/phoxwupsh/turto/blob/main/config.example.toml)
-- [`help.toml`](https://github.com/phoxwupsh/turto/blob/main/help.example.toml)
-- [`template.toml`](https://github.com/phoxwupsh/turto/blob/main/template.example.toml)
-
-> [!TIP]
-> Make sure you edit them according to the [TOML formats](https://toml.io/en/v1.0.0).
-
-### Basic configuration
-
-You can reference to example file of [`config.toml`](https://github.com/phoxwupsh/turto/blob/main/config.example.toml), which is used for tweaking common turto behaviors. 
-The purpose of each attribute is described in the comments within the file.
-
-> [!TIP]
-> - For `cookies_path`, you can get cookies by using extension like [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc), which should be a Netscape format text file.
->   - turto keeps this file updated: when YouTube refreshes a cookie, turto saves the change back (only for domains already in the file). Saving rewrites the whole file, so comments, malformed lines and `#HttpOnly_` markers are dropped (yt-dlp drops those markers too).
->   - This needs write access to the file. To opt out, make it read-only (`chmod a-w cookies.txt`, or mount it with `:ro` in Docker); turto then keeps refreshed cookies in memory only.
->   - The file holds a login session: restrict it with `chmod 600`, and export it from a private/incognito window that you close right after, so the browser does not keep using the same session. On Windows, the saved file takes the permissions inherited from its folder.
->   - Stop turto before editing or replacing the cookies file (for example, after re-exporting cookies). turto owns the file while it runs: it overwrites changes made from outside, and recreates the file if it is deleted.
-> - If `owner` is set, the owner has the ability to bypass admin permissions to use the `/ban` and `/unban` commands, and the `/about` command will display who turto belongs to.
-
-### Multilingual Support
-turto supports multiple languages and will display responses in the language corresponding to the user's locale settings, with English being the default supported languages.
-To add support for new languages or to modify responses, you can reference to [`help.toml`](https://github.com/phoxwupsh/turto/blob/main/help.example.toml) and [`template.toml`](https://github.com/phoxwupsh/turto/blob/main/template.example.toml).
-You can add and edit the `default` section  to have turto use a different default language (or whatever you want it to say), you can add other section like `zh-TW` for other languages.
-turto will prioritize using a supported language, and respond with the content from the default section if there’s no support for the user's language. 
-Detailed configuration instructions are written in the comments of both `help.toml` and `template.toml`.
-
-### Invite the bot to your guild
-
-You can get your application ID in [Discord Developer Portal](https://discord.com/developers/applications) &rarr; Applications &rarr; *Your bot's application* &rarr; General Information, and replace `your_application_id` in the URL below.
+Copy link dưới đây, thay `your_application_id` bằng Application ID của bot
+(Developer Portal → Applications → *bot của bạn* → General Information), rồi mở link đó trong trình duyệt:
 
 ```
 https://discord.com/api/oauth2/authorize?client_id=<your_application_id>&permissions=36718592&scope=bot+applications.commands
 ```
 
-Or, you can generate the URL in Discord Developer Portal &rarr; Applications &rarr; *Your bot's application* &rarr; OAuth2 &rarr; URL Generator. Make sure to select these following options.
+Hoặc dùng Developer Portal → **OAuth2** → **URL Generator**, chọn:
 
-#### Scopes
-- bot
-- applications.commands
+**Scopes**
+- `bot`
+- `applications.commands`
 
-#### Bot permissions
+**Bot permissions**
 - Send Messages
 - Embed Links
 - Connect
 - Speak
 - Use Voice Activity
+- Manage Messages, nếu muốn `>delete` xoá được nhiều tin nhắn (link ở trên chưa có quyền này)
 
-## Usage
+### 3. Điền `.env`
 
-All you need to do is type `/` to see a list of all commands available in turto. The slash command provides explanations for both the commands and their parameters. For more detailed information, you can use the `/help` command to inquire about the specific usage of each command.
+Copy `.env.example` thành `.env` nằm cùng chỗ với file thực thi, rồi điền vào:
 
-## Shutdown
-
-If you want to stop the bot, you should press `Ctrl` + `C`, this make the bot save data of each guilds (like playlist and settings) then shutdown. If you close the terminal window directly, the bot would not save the data.
-
-## Debug mode
-
-Debug mode shows more information of the program, which is useful for debugging, if you are about to report bugs, it would be better to enable debug mode and provide logs.
-
-### Windows
-
-#### PowerShell
-
-```powershell
-$env:TURTO_LOG="debug"
-.\turto
+```
+DISCORD_TOKEN=<token của bot>
+PREFIX=
+LOG_CHANNEL=
+REDDIT_CLIENT_ID=
+REDDIT_CLIENT_SECRET=
+TENOR_API_KEY=
+DATABASE_URL=
 ```
 
-#### Command Prompt
+| Biến | Để làm gì | Bỏ trống thì sao |
+|---|---|---|
+| `DISCORD_TOKEN` | Token của bot, bắt buộc | Bot không chạy |
+| `PREFIX` | Prefix cho các lệnh của Shiba, ví dụ `>mock` | Mặc định là `>` |
+| `LOG_CHANNEL` | Channel id để gửi log lệnh vào | Không có log |
+| `REDDIT_CLIENT_ID` | Key của app Reddit, cho `>meme` và `>mademeuwu` | Hai lệnh đó báo Reddit đang lỗi |
+| `REDDIT_CLIENT_SECRET` | Key của app Reddit | Như trên |
+| `TENOR_API_KEY` | Key Tenor, cho `>hasagiii` | Dùng một GIF Yasuo có sẵn |
+| `DATABASE_URL` | Đường dẫn tới file SQLite của bot | Dùng `sqlite://shiba.db?mode=rwc` |
 
-```batch
-set TURTO_LOG=debug
-.\turto
-```
+> Prefix lấy từ `PREFIX` trong `.env`; để trống hay không có biến đó thì mặc định là `>`.
+> `config.toml` cũng có `[shiba] prefix`, nhưng giá trị trong `.env` là giá trị cuối cùng.
+> Không bao giờ commit file `.env` đã điền — chỉ commit `.env.example`.
 
-### Linux/macOS
+### 4. Điền `config.toml`
+
+Copy [`config.example.toml`](config.example.toml) thành `config.toml` nằm cùng chỗ với bot:
 
 ```shell
-export TURTO_LOG=debug
-./turto
+cp config.example.toml config.toml
 ```
 
-## Use turto with Docker
+Mỗi mục được chú thích ngay trong file. Mục `[shiba]` là của riêng con bot này:
 
-To startup turto with minimal setup, you can simply run this command
-
-```shell
-docker run -e DISCORD_TOKEN=your_bot_token ghcr.io/phoxwupsh/turto:latest
+```toml
+[shiba]
+prefix = ">"                      # trùng với PREFIX, xem ở trên
+#log_channel = 123456789          # id channel nhận log lệnh, bỏ trống là tắt log
+purge_channels = [899925135279132683]  # mấy channel được dùng >delete
+[shiba.confession_channels]
+# server id = channel id nhận confession
 ```
 
-You need to replace `your_bot_token` with your Discord bot token, that's it.
+Hai file tuỳ chọn khác, không cần thì bỏ:
 
-### Configure turto in Docker
+- [`help.example.toml`](help.example.toml) → `help.toml`: mấy dòng mô tả của `/help`.
+- [`templates.example.toml`](templates.example.toml) → `templates.toml`: mấy dòng tin nhắn của bot.
 
-To configure turto in Docker we need to setup Docker volume, we place and modify the configuration files somethere in your host, then mount them like this:
+Không có hai file đó thì bot dùng mấy dòng tiếng Việt có sẵn trong program.
 
-```shell
-docker run \
-  -e DISCORD_TOKEN=your_bot_token \
-  -v /path/to/your/config.toml:/app/config.toml \
-  -v /path/to/your/help.toml:/app/help.toml \
-  -v /path/to/your/templates.toml:/app/templates.toml \
-  ghcr.io/phoxwupsh/turto:latest
-```
+### 5. Dữ liệu lưu ở đâu
 
-That `/path/to/your/config.toml` is  the `config.toml` in your host, the same goes for `help.toml` and `templates.toml`, 
-then you can edit them in your host, which will be applied after the Docker container starts.
+Mọi thứ bot nhớ qua một lần restart — hàng đợi, setting, danh sách ban của từng server — nằm trong một
+file SQLite duy nhất, `shiba.db`, cạnh chỗ chạy bot. Không phải chạy server nào khác, một bản backup là
+chỉ một bản copy của file đó.
 
-You can also store the data in your host, by mounting `guilds.json`
+Mặc định bot dùng `sqlite://shiba.db?mode=rwc` (tạo file nếu chưa có). Muốn để file ở chỗ khác thì đặt
+`DATABASE_URL` trong `.env`, ví dụ `DATABASE_URL=sqlite://D:/shiba/shiba.db`. File `*.db` và `*.db-*` đã
+có trong `.gitignore` nên không bị commit.
 
-```shell
-docker run \
-  -e DISCORD_TOKEN=your_bot_token \
-  -v /path/to/your/guilds.json:/app/guilds.json \
-  ghcr.io/phoxwupsh/turto:latest
-```
+Lần chạy đầu tiên, nếu cạnh bot có sẵn `guilds.json` của con bot Python cũ thì bot nhập hết vào database
+rồi đổi tên file đó thành `guilds.json.imported`; lần sau chỉ đọc database. Đường dẫn đó vẫn đổi được bằng
+`--guilds`.
 
-## Compile
+### 6. Chạy bot
 
-To compile turto, you will need Rust toolchain and CMake.
+Cần Rust từ bản `1.88` trở lên và CMake.
 
-### Rust toolchain
-
-To install Rust toolchain, you can visit [here](https://www.rust-lang.org/tools/install), and follow the instruction.
-
-After you finish the installation, make sure your Rust version is higher than `1.88.0`, you can check your Rust version by
-
-```shell
-rustc -V
-```
-
-### CMake
-
-You can download CMake for your platform [from their website](https://cmake.org/download/).
-
-#### Source code
-
-Since you ensure Rust toolchain and CMake are installed, you need to download the source. You might want to this repository, especially if you're planning on contributing. Or, you can directly download with Git.
-
-```shell
-git clone https://github.com/phoxwupsh/turto.git
-```
-
-### Start compiling
-
-Then you can head to the directory where `Cargo.toml` is
-
-```shell
-cd turto
-```
-
-And start compiling
+Phát trực tiếp (YouTube live, kênh radio `.m3u8` kiểu VOV) thì cần thêm `ffmpeg` nằm trong `PATH`. Mấy bài
+thông thường không cần — chỉ có live mới qua `ffmpeg`. Không có `ffmpeg` thì `/play` một link live báo
+`Muốn phát trực tiếp thì cần cài ffmpeg.` và bài đó không vào hàng đợi.
 
 ```shell
 cargo build --release
 ```
 
-After it compile successfully, you can see turto executable in directory `target` &rarr; `release`.
+Sau đó chạy `target/release/shiba` (Windows: `target\release\shiba.exe`). Chạy không có tham số gì thì dùng hết
+mặc định:
+
+```shell
+./shiba
+```
+
+Xem các tham số bằng `-?` hay `--usage`:
+
+```
+Usage: shiba [OPTIONS]
+
+Options:
+  -?, --usage             show the usage
+      --config <FILE>     path to config file [default: config.toml]
+      --guilds <FILE>     path to a guilds data file, imported once into an empty database [default: guilds.json]
+      --help <FILE>       path to help messages file [default: help.toml]
+      --templates <FILE>  path to message templates file [default: templates.toml]
+```
+
+Dừng bot bằng `Ctrl` + `C` để bot kịp ghi lần cuối. Mỗi lệnh thay đổi hàng đợi hay setting đều được ghi
+vào `shiba.db` ngay khi nó xảy ra, nên mất điện hay đóng cửa sổ thì chỉ mất đúng cái đang làm dở.
+
+Muốn xem thêm thông tin để báo bug thì bật log debug bằng biến môi trường `TURTO_LOG`:
+
+```powershell
+$env:TURTO_LOG="debug"
+.\shiba.exe
+```
+
+```bash
+export TURTO_LOG=debug
+./shiba
+```
+
+### Chạy với Docker
+
+`Dockerfile` và `docker-compose.yml` có sẵn trong repository. Image có `ffmpeg`, nên mấy hiệu ứng
+âm thanh của `/filter` chạy được.
+
+```shell
+docker build -t shiba .
+docker run --env-file .env \
+  -v "$(pwd)/config.toml:/app/config.toml" \
+  -v "$(pwd)/data:/app/data" \
+  -e DATABASE_URL="sqlite:///app/data/shiba.db?mode=rwc" \
+  shiba
+```
+
+Hoặc dùng compose, vốn tự đọc `.env` và mount thư mục `./data`:
+
+```shell
+docker compose up --build
+```
+
+`DATABASE_URL` trỏ vào `shiba.db` bên trong thư mục `./data` được mount vào container, chứ không
+mount riêng một file: SQLite WAL cần `-wal` và `-shm` nằm cạnh `shiba.db`, nên cả thư mục mới đủ.
+
+## Lệnh
+
+Gõ `/` trong Discord để xem toàn bộ slash command, hoặc `>help` để xem mấy lệnh prefix. `/help <lệnh>` mô tả chi
+từng lệnh.
+
+### Nhạc: tên lệnh mới và tên lệnh cũ
+
+Mấy lệnh nhạc của bot cũ giờ là slash command. Prefix vẫn gọi được, alias cũng giữ nguyên.
+
+| Bot cũ | Lệnh mới | Vẫn gõ được với prefix |
+|---|---|---|
+| `>play`, `>p` | `/play` | `>play`, `>p`, `>resume` |
+| `>now`, `>current`, `>np`, `>playing` | `/playwhat` | `>now`, `>current`, `>np`, `>playing` |
+| `>loop` | `/repeat` | `>loop`, `>repeat` |
+| `>queue`, `>q` (xem hàng đợi) | `/playlist` | `>queue`, `>q`, `>playlist` |
+| `>join`, `>summon` | `/join` | `>join`, `>summon` |
+| `>leave`, `>disconnect` | `/leave` | `>leave`, `>disconnect` |
+| `>skip`, `>s` | `/skip` | `>skip`, `>s` |
+| `>pause`, `>stop`, `>shuffle`, `>remove`, `>volume`, `>resume` | `/pause`, `/stop`, `/shuffle`, `/remove`, `/volume`, `/play` | như vậy, không có alias cũ |
+
+Vài chỗ tên đổi nghĩa, để ý một chút:
+
+- `>queue` của bot cũ là *xem* hàng đợi, nên nó giờ là `/playlist`. Muốn **thêm** bài vào cuối hàng đợi thì dùng
+  `/queue`.
+- `/play <tên bài>` là một tên bài, không phải link: Shiba tự tìm tên đó. Đang có bài phát thì bài mới được xếp
+  vào cuối hàng đợi, khác bot cũ là cắt ngang bài đang nghe.
+- `/skip` cần vote: người gọi bài thì skip được ngay, người khác thì phải đủ số người nghe trong voice channel,
+  nhiều nhất 3 phiếu.
+- `/insert` và `/queue` cũng nhận cả link lẫn tên bài hát, Shiba tự tìm tên đó.
+
+### Lệnh nhạc của riêng bot này
+
+Mấy lệnh này chỉ có ở bot mới. Mọi lệnh nhạc vẫn gõ được với prefix `>`, nên cột **Alias** là những tên ngắn để
+gõ như vậy (ví dụ `>fw`, `>undo`).
+
+| Lệnh | Alias | Để làm gì |
+|---|---|---|
+| `/insert <bài>` | | Thêm bài vào **đầu** hàng đợi |
+| `/queue <bài>` | | Thêm bài vào cuối hàng đợi |
+| `/seek <giây>` | | Tua tới một thời điểm trong bài đang phát |
+| `/clear` | | Xoá sạch hàng đợi |
+| `/autoleave` | `247` | `/autoleave off` (`>247`) thì ở lại phát 24/7, không tự rời khi hàng đợi hết |
+| `/ban`, `/unban`, `/about`, `/help` | | Ban, bỏ ban, thông tin bot và cách dùng từng lệnh |
+| `/back` | | Phát lại bài đã phát ngay trước bài này |
+| `/history [trang]` | | Xem mấy bài server đã phát trong lần này, bài vừa phát nằm ở đầu |
+| `/nextup` | `next` | Xem bài sẽ được phát sau bài này |
+| `/skipto <vị trí>` | | Phát bài ở vị trí đó, bỏ mấy bài trước nó, đi qua vote skip như `/skip` |
+| `/move <từ> <đến>` | | Chuyển bài trong hàng đợi sang vị trí khác |
+| `/swap <a> <b>` | | Đổi chỗ hai bài trong hàng đợi |
+| `/reverse` | | Đảo ngược thứ tự hàng đợi, bài đang phát thì giữ nguyên |
+| `/replay` | | Nghe lại bài đang phát từ đầu |
+| `/grab` | | Gửi tên và link bài đang phát vào tin nhắn riêng của bạn |
+| `/forward [giây]` | `fw` | Tua tới trước trong bài đang phát, mặc định 10 giây |
+| `/backward [giây]` | `bw` | Tua ngược lại trong bài đang phát, mặc định 10 giây |
+| `/removelast` | `undo` | Xoá bài cuối cùng trong hàng đợi |
+| `/removedupes` | `rmdupes` | Xoá mấy bài có cùng một link, giữ lại bài đầu tiên |
+| `/removeuser @người` | `rmuser` | Xoá hết bài một người đã kêu |
+| `/removeabsent` | `rmabsent` | Xoá bài của mấy người không còn ở voice channel |
+| `/autoplay [on|off]` | | Hàng đợi hết thì phát tiếp từ bản mix YouTube của bài vừa nghe; không nhập gì thì đổi trạng thái hiện tại |
+| `/lyrics [tên bài]` | | Lời bài đang phát, hoặc của một bài bạn nêu tên |
+| `/collection save\|load\|list\|show\|add\|delete\|rename` | `pl` | Playlist riêng của bạn: lưu bài đang phát và hàng đợi, nạp lại sau (`load <tên> [@chủ]` nạp được của người khác) |
+| `/search <tên> [playlist]` | | Tìm 5 kết quả rồi bấm số để xếp kết quả đó vào hàng đợi; chữ `playlist` cuối cùng thì tìm playlist |
+| `/radio <tên đài>` | | Phát một đài trực tiếp theo tên, tra trên radio-browser (`>radio vov` mở VOV1, `>radio vov3` mở VOV3); cần `ffmpeg` như mọi nguồn phát trực tiếp |
+| `/profile [@người]` | `me` | Mấy bài một người đã kêu, thời gian nghe được, top 5 bài và điểm đoán bài của họ |
+| `/topsongs [week\|month\|all]` | `top` | Mấy bài server nghe nhiều nhất, trong tuần (7 ngày), tháng (30 ngày) hay tất cả |
+| `/leaderboard` | `lb` | Bảng 10 người có điểm đoán bài cao nhất của server |
+
+Mỗi bài bắt đầu phát là một lần nghe, được ghi lại trong `shiba.db` (bảng `plays`) để mấy lệnh trên đếm được; clip của game đoán bài thì không, vì không ai nghe nó.
+
+Đoán bài hát thì có mấy cách gọi; các tên trong cột **Alias** là lệnh prefix, vì game này vốn của bot Python cũ:
+
+| Lệnh | Alias | Để làm gì |
+|---|---|---|
+| `/guess start [số lượt] [playlist|thể loại|chữ]` | `>guess`, `>gts` | Bắt đầu một game, mặc định 10 lượt, số lượt từ 1 tới 30 |
+| `/guess stop` | `>guess stop`, `>stopguess` | Kết thúc game và công bố điểm |
+| `/guess genre add <tên> <link|chữ>` | | Lưu một thể loại cho server (cần admin) |
+| `/guess genre remove <tên>` | | Xoá một thể loại của server (cần admin) |
+| `/guess genre list` | | Xem mấy thể loại của server |
+| `/gskip` | | Vote kết thúc lượt đang đoán, cần một nửa số người đang chơi |
+
+`/help <tên lệnh>` chọn tên lệnh bằng autocomplete, nên lệnh nào cũng tra được.
+
+### Mấy lệnh khác (prefix `>`)
+
+| Lệnh | Alias | Để làm gì |
+|---|---|---|
+| `>help` | | Xem danh sách lệnh của Shiba |
+| `>mock` | | `Câữ CHữ KHIÊu khícH` nội dung |
+| `>shout` | | Hét lên, thêm `!!!!!` |
+| `>uwuwu` | `uwu`, `UwU`, `owo`, `OwO` | `owo what is this` |
+| `>etou` | | Đảo lại nội dung |
+| `>penis` | | `How long is yours?` |
+| `>simprate` | | `Bạn yêu người yêu bạn thế nào` |
+| `>at` | `nhagiatran`, `nvat` | Đệ nhất giả trân, tiên tri zũ chụ |
+| `>shiba` | | Ảnh Shiba |
+| `>corgi` | | Ảnh corgi |
+| `>gud` | `gudbot`, `gudboy` | Chúc ngủ ngon |
+| `>hasagiii` | `hasagi`, `yasou` | Ảnh Yasuo |
+| `>finee` | `fine`, `imfine` | Ảnh mừng cho ai vừa vui |
+| `>tyat` | `thankyou`, `thankyouAT` | Cảm ơn ai đó |
+| `>trongtruonghop` | `tth`, `ca` | Trong trường hợp… |
+| `>dungbuon` | `buon`, `bun` | Đừng buồn |
+| `>thuoc` | `thuocanthan`, `anthan` | Ảnh thuốc an thần |
+| `>pong` | `ponk`, `bonk` | Ảnh bonk |
+| `>luvu` | `luv`, `sendluv` | Ảnh tặng nhau |
+| `>hugmeuwu` | `hug`, `sendhug` | Ảnh ôm |
+| `>kkk` | | Ảnh cười |
+| `>roll` | | Random người trong voice channel, mặc định 5 giây, tối đa 90 giây |
+| `>rollroom` | | Như `>roll` nhưng không random chính người gọi |
+| `>listroom` | | Xem ai đang ở trong channel |
+| `>choose` | | `>choose a, b, c` → chọn ngẫu nhiên một cái |
+| `>remainTurn` | | Số lượt chơi còn lại, từ 1 tới 20 |
+| `>meme` | | Meme ngẫu nhiên từ Reddit |
+| `>mademeuwu` | | Ảnh dễ thương ngẫu nhiên từ Reddit |
+| `>createvote` | | Gắn emoji reaction lên tin nhắn gần nhất |
+| `>remove_msg` | `rmmsg`, `delete` | Xoá tin nhắn, mặc định 5 tin nhắn, nhiều nhất 100 |
+| `>confession` | `cfs` | Gửi confession ẩn danh, chỉ dùng được trong DM |
+
+## Tác giả
+
+Bot: Bạch Ngọc Minh Tâm và Nguyễn Minh Trí (con bot Python cũ).
+Phần nhạc và khung bot: [turto](https://github.com/phoxwupsh/turto) của `phoxwupsh`, giấy phép [MIT](LICENSE).

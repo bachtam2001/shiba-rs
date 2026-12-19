@@ -27,8 +27,13 @@ async fn handle_error(
         }
         FrameworkError::Command { ctx, error, .. } => {
             let command = ctx.invocation_string();
-            let user = ctx.author().id;
-            tracing::error!(?error, command, %user, "error occurred in command");
+            if crate::shiba::admin::should_log(&ctx.command().name) {
+                let user = ctx.author().id;
+                tracing::error!(?error, command, %user, "error occurred in command");
+            } else {
+                // A confession never names its author, not even in the log file.
+                tracing::error!(?error, "error occurred in a confession");
+            }
 
             let mentions = CreateAllowedMentions::new()
                 .everyone(false)
@@ -36,9 +41,9 @@ async fn handle_error(
                 .all_users(false);
 
             let resp = CreateEmbed::new()
-                .title("Internal error")
+                .title("Lỗi nội bộ")
                 .color((255, 0, 0))
-                .field("Reason", error.reason(), false)
+                .field("Lý do", error.reason(), false)
                 .description(error.to_string());
 
             ctx.send(
@@ -56,7 +61,7 @@ async fn handle_error(
                 .map(|s| s.name.as_str())
                 .collect::<Vec<_>>();
             let response = format!(
-                "You must specify one of the following subcommands: {}",
+                "Phải chọn một trong mấy lệnh con này: {}",
                 subcommands.join(", ")
             );
             ctx.send(CreateReply::default().content(response).ephemeral(true))
@@ -66,10 +71,10 @@ async fn handle_error(
             tracing::error!(payload, "command panic");
             // Not showing the payload to the user because it may contain sensitive info
             let embed = CreateEmbed::default()
-                .title("Internal error")
+                .title("Lỗi nội bộ")
                 .color((255, 0, 0))
-                .field("Type", "panic", false)
-                .description("panic while processing command");
+                .field("Loại", "panic", false)
+                .description("panic trong lúc chạy lệnh");
 
             ctx.send(CreateReply::default().embed(embed).ephemeral(true))
                 .await?;
@@ -78,11 +83,11 @@ async fn handle_error(
             ctx, input, error, ..
         } => {
             let mut resp = CreateEmbed::new()
-                .title("Invalid input")
+                .title("Nhập sai rồi")
                 .description(error.to_string())
                 .color((255, 0, 0));
             if let Some(input) = input {
-                resp = resp.field("Your input", input, false);
+                resp = resp.field("Bạn vừa nhập", input, false);
             }
 
             let mentions = CreateAllowedMentions::new()
@@ -119,12 +124,12 @@ async fn handle_error(
             ..
         } => {
             let resp = CreateEmbed::new()
-                .title("You are too fast")
-                .description("please wait and retry")
+                .title("Chạy nhanh quá đó")
+                .description("đợi một chút rồi chạy lại")
                 .color((255, 0, 0))
                 .field(
-                    "Time remaining",
-                    format!("{} seconds", remaining_cooldown.as_secs()),
+                    "Còn lại",
+                    format!("{} giây", remaining_cooldown.as_secs()),
                     false,
                 );
 
@@ -137,9 +142,9 @@ async fn handle_error(
             ..
         } => {
             let resp = CreateEmbed::new()
-                .title("Lacking permissions")
-                .description("bot is lacking permissions for executing the command")
-                .field("Permissions", missing_permissions.to_string(), false)
+                .title("Thiếu quyền")
+                .description("Shiba đang thiếu quyền để chạy lệnh này")
+                .field("Quyền", missing_permissions.to_string(), false)
                 .color((255, 0, 0));
             ctx.send(CreateReply::default().embed(resp).ephemeral(true))
                 .await?;
@@ -150,34 +155,37 @@ async fn handle_error(
             ..
         } => {
             let mut resp = CreateEmbed::new()
-                .title("Lacking permissions")
-                .description("you are lacking permissions for the command")
+                .title("Thiếu quyền")
+                .description(
+                    "Tưởng rằng lệnh sẽ được thực thi sao??? Không! Đây là Dio \
+                     <:jco:781338022078840832>",
+                )
                 .color((255, 0, 0));
 
             if let Some(perm) = missing_permissions {
-                resp = resp.field("Permissions", perm.to_string(), false);
+                resp = resp.field("Quyền", perm.to_string(), false);
             }
 
             ctx.send(CreateReply::default().embed(resp).ephemeral(true))
                 .await?;
         }
         FrameworkError::NotAnOwner { ctx, .. } => {
-            let response = "Only bot owners can call this command";
+            let response = "Chỉ chủ bot mới chạy được lệnh này";
             ctx.send(CreateReply::default().content(response).ephemeral(true))
                 .await?;
         }
         FrameworkError::GuildOnly { ctx, .. } => {
-            let response = "You cannot run this command in DMs.";
+            let response = "Lệnh này không dùng được trong DM đâu.";
             ctx.send(CreateReply::default().content(response).ephemeral(true))
                 .await?;
         }
         FrameworkError::DmOnly { ctx, .. } => {
-            let response = "You cannot run this command outside DMs.";
+            let response = "Lệnh này không dùng được ngoài DM đâu.";
             ctx.send(CreateReply::default().content(response).ephemeral(true))
                 .await?;
         }
         FrameworkError::NsfwOnly { ctx, .. } => {
-            let response = "You cannot run this command outside NSFW channels.";
+            let response = "Lệnh này không dùng được ngoài kênh NSFW đâu.";
             ctx.send(CreateReply::default().content(response).ephemeral(true))
                 .await?;
         }

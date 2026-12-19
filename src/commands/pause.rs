@@ -15,7 +15,7 @@ use tracing::{Span, instrument};
     short = "Pause the currently playing item.",
     long = "Pause the currently playing item."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "pause",
     skip_all,
@@ -46,7 +46,7 @@ pub async fn pause(ctx: Context<'_>) -> Result<(), CommandError> {
 
     // Clone out and release the guard before awaiting: `playing` is one map shared
     // by every guild, and holding it read-locked across a Discord round-trip blocks
-    // the write `player::spawn_playback` needs to start a track anywhere.
+    // the write `player::play_track` needs to start a track anywhere.
     let current = ctx
         .data()
         .playing

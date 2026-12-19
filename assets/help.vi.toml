@@ -1,0 +1,225 @@
+# Cách dùng từng lệnh, dùng cho `/help` và cho phần mô tả của slash command.
+#
+# Phần mô tả ngắn (`short_description`) tối đa 100 ký tự, vì Discord giới hạn như vậy.
+# Phần dài (`description`) là nội dung `/help` hiển thị. Mỗi tham số của lệnh có một mô
+# tả riêng, trong section `[default.<tên_lệnh>.parameters]`.
+#
+# Đây là bản tiếng Việt được build sẵn vào bot. Muốn sửa hay thêm ngôn ngữ, copy file này
+# ra thành `help.toml`: mỗi section là một ngôn ngữ, `default` hoặc một LCID mà Discord
+# hỗ trợ như `en-GB`, và phần bạn thiếu sẽ dùng lại tiếng Việt bên dưới.
+
+[default.about]
+short_description = "Xem thông tin về con bot này."
+description = "Xem thông tin về Shiba và về những người làm ra nó."
+
+[default.autoplay]
+short_description = "Bật hoặc tắt tự động phát bài tiếp theo."
+description = """Bật (`on`) hoặc tắt (`off`) tự động phát tiếp. Khi bật, hàng đợi hết thì Shiba phát tiếp từ bản mix YouTube dựng cho bài vừa kết thúc, bỏ qua mấy bài server đã phát để không lặp lại:
+- `on`: hàng đợi hết vẫn phát tiếp
+- `off`: hết hàng đợi thì dừng, theo đúng tự động rời
+
+`/repeat` vẫn thắng autoplay; autoplay thắng việc tự động rời."""
+[default.autoplay.parameters]
+toggle = "Bật hay tắt, không nhập thì đổi trạng thái hiện tại"
+
+[default.autoleave]
+short_description = "Bật hoặc tắt tự động rời voice channel."
+description = """Bật (`on`, `empty`, `silent`) hoặc tắt (`off`) tự động rời. Khi bật, Shiba sẽ tự rời voice channel khi hàng đợi đã hết:
+- `on`: rời khi không có bài nào đang phát hoặc khi trong voice channel không còn ai
+- `empty`: rời khi trong voice channel không còn ai
+- `silent`: rời khi không có bài nào đang phát
+- `off`: không tự rời, ở lại đó tới khi bị `/leave`"""
+[default.autoleave.parameters]
+toggle = "Cách tự động rời, xem chi tiết trong `/help autoleave`"
+
+[default.back]
+short_description = "Phát lại bài đã phát ngay trước bài này."
+description = "Phát lại bài đã phát ngay trước bài đang nghe, trong 50 bài gần nhất của server. Bài đang nghe được xếp vào đầu hàng đợi, nên nó sẽ được phát lại khi hàng đợi tới lượt nó."
+
+[default.backward]
+short_description = "Lùi lại trong bài đang phát."
+description = "Lùi `seconds` giây trong bài đang phát, mặc định là 10 giây. Vị trí luôn nằm trong bài, nên không chạy quá đầu bài. Đang phát trực tiếp thì không tua được."
+[default.backward.parameters]
+seconds = "Số giây muốn lùi lại, mặc định 10 giây"
+
+[default.ban]
+short_description = "Ban một người."
+description = "Ban người chỉ định (`user`), sau đó người đó không dùng được lệnh nào nữa. Chỉ admin hoặc chủ bot mới dùng được."
+[default.ban.parameters]
+user = "Người bị ban"
+
+[default.clear]
+short_description = "Xoá sạch hàng đợi."
+description = "Xoá sạch hàng đợi."
+
+[default.forward]
+short_description = "Tua tới trước trong bài đang phát."
+description = "Tới `seconds` giây trong bài đang phát, mặc định là 10 giây. Vị trí luôn nằm trong bài, nên không chạy quá cuối bài. Đang phát trực tiếp thì không tua được."
+[default.forward.parameters]
+seconds = "Số giây muốn tới trước, mặc định 10 giây"
+
+[default.history]
+short_description = "Xem mấy bài server đã phát, bài mới nhất trước."
+description = """Xem mấy bài server đã phát trong lần này, bài vừa phát nằm ở đầu, mỗi trang 10 bài. Đây chính là dãy bài mà `/back` đi ngược lại."""
+[default.history.parameters]
+page = "Trang muốn xem, trang đầu là mấy bài mới nhất"
+
+[default.grab]
+short_description = "Gửi bài đang phát vào tin nhắn riêng cho bạn."
+description = "Gửi tên và link của bài đang phát vào hộp tin nhắn riêng của bạn. Hộp tin nhắn riêng bị đóng thì không gửi được."
+
+[default.help]
+short_description = "Xem cách dùng từng lệnh."
+description = "Xem cách dùng từng lệnh, `command` là lệnh muốn xem."
+[default.help.parameters]
+command = "Lệnh muốn xem cách dùng"
+
+[default.insert]
+short_description = "Thêm bài vào đầu hàng đợi."
+description = """Thêm bài vào đầu hàng đợi. `url` có thể là một link hay một tên bài hát, Shiba sẽ tự tìm tên đó. Mấy nền tảng nào yt-dlp làm được đều thử được, và một link YouTube có playlist sẽ thêm cả playlist đó."""
+[default.insert.parameters]
+url = "Link hay tên bài hát muốn thêm vào đầu hàng đợi"
+
+[default.join]
+short_description = "Kêu Shiba vào voice channel bạn đang ở."
+description = """Kêu Shiba vào voice channel bạn đang ở. Nếu Shiba đang ở một voice channel khác thì không có gì xảy ra.
+Nhập `channel` thì Shiba vào đúng voice channel đó: nhắc cái mention, cái id hay tên voice channel, không cần đúng chữ hoa chữ thường."""
+[default.join.parameters]
+channel = "Tùy chọn, voice channel muốn vào: mention, id hay tên, không cần đúng chữ hoa chữ thường"
+
+[default.leave]
+short_description = "Cho Shiba rời voice channel hiện tại."
+description = "Cho Shiba rời voice channel hiện tại. Bạn phải đang ở cùng voice channel với Shiba."
+
+[default.lyrics]
+short_description = "Xem lời bài hát của bài đang phát, hoặc của một bài bạn nhập."
+description = """Xem lời bài hát, lấy từ lrclib. Không nhập `song` thì lời của bài đang được phát được tìm. Tên bài được dọn trước khi tìm: mấy phần trong ngoặc, phần `ft.` và tên channel đứng trước dấu `|` đều bị bỏ.
+
+Lời được chia thành mấy tin nhắn, mỗi tin tối đa 4096 ký tự và nhiều nhất là ba tin; lời dài hơn thì phần sau bị bỏ. Bài đang phát trực tiếp thì không có lời."""
+[default.lyrics.parameters]
+song = "Tùy chọn, tên bài hát muốn xem lời"
+
+[default.move]
+short_description = "Chuyển bài trong hàng đợi sang vị trí khác."
+description = "Chuyển bài đang ở vị trí `from` trong hàng đợi sang vị trí `to`, đếm từ 1. Cả hai vị trí phải nằm trong hàng đợi; mấy bài ở giữa tự dịch sang chỗ trống."
+[default.move.parameters]
+from = "Vị trí bài hiện đang ở, đếm từ 1"
+to = "Vị trí muốn chuyển tới, đếm từ 1"
+
+[default.nextup]
+short_description = "Xem bài sẽ phát sau bài này."
+description = "Xem bài đầu tiên trong hàng đợi, tức bài sẽ được phát ngay sau bài đang phát."
+
+[default.pause]
+short_description = "Tạm dừng bài đang phát."
+description = "Tạm dừng bài đang phát. Gọi `/play` không có tham số để nghe tiếp."
+
+[default.play]
+short_description = "Phát nhạc, hoặc thêm bài đang phát vào hàng đợi."
+description = """Phát nhạc. Nếu Shiba chưa ở trong một voice channel nào thì nó vào voice channel của bạn. Tuỳ tình huống sẽ có mấy kiểu:
+1. Có `url`: bài đang được phát hoặc đang tạm dừng sẽ được đưa vào cuối hàng đợi, còn nếu không có bài nào đang phát thì bài `url` được phát ngay. `url` là một link hay một tên bài hát, Shiba sẽ tự tìm tên đó. Mấy nền tảng nào yt-dlp làm được đều thử được, và một link YouTube có playlist sẽ thêm cả playlist đó.
+2. Không có `url` và có một bài đang tạm dừng: bài đó được phát tiếp.
+3. Không có `url` và không có bài nào tạm dừng: phát bài đầu tiên trong hàng đợi."""
+[default.play.parameters]
+url = "Tùy chọn, link hay tên bài hát muốn phát"
+
+[default.playlist]
+short_description = "Xem hàng đợi hiện tại."
+description = """Xem hàng đợi hiện tại, dùng chung cho cả server. Bạn có thể nhập `page` để xem một trang, hoặc chọn trang ngay trong menu. Vì Discord chỉ cho menu 25 lựa chọn nên khi hàng đợi dài hơn 250 bài thì phải nhập `page`."""
+[default.playlist.parameters]
+page = "Tùy chọn, trang muốn xem"
+
+[default.playwhat]
+short_description = "Xem bài đang phát là bài gì."
+description = "Xem bài đang phát là bài gì."
+
+[default.queue]
+short_description = "Thêm bài vào cuối hàng đợi."
+description = """Thêm bài vào cuối hàng đợi. `url` có thể là một link hay một tên bài hát, Shiba sẽ tự tìm tên đó. Mấy nền tảng nào yt-dlp làm được đều thử được, và một link YouTube có playlist sẽ thêm cả playlist đó."""
+[default.queue.parameters]
+url = "Link hay tên bài hát muốn thêm vào cuối hàng đợi"
+
+[default.remove]
+short_description = "Xoá bài khỏi hàng đợi."
+description = """Xoá bớt bài khỏi hàng đợi, có hai cách:
+1. Chỉ nhập `which`: xoá bài ở vị trí `which` trong hàng đợi.
+2. Nhập cả `which` và `to_which`: xoá hết bài từ vị trí `which` tới `to_which`."""
+[default.remove.parameters]
+which = "Vị trí bài muốn xoá trong hàng đợi"
+to_which = "Tùy chọn, nếu có thì xoá hết bài từ `which` tới `to_which`"
+
+[default.removeabsent]
+short_description = "Xoá bài của mấy người đã ra khỏi voice channel."
+description = "Xoá hết bài trong hàng đợi do một người không còn ở voice channel của bot kêu. Bài không ai kêu cả -- bài lưu từ trước khi có trường này, hay bài autoplay chọn -- thì được giữ lại."
+
+[default.removelast]
+short_description = "Xoá bài cuối cùng trong hàng đợi."
+description = "Xoá bài cuối cùng trong hàng đợi, tức là bỏ bài vừa mới thêm vào sau cùng."
+
+[default.removedupes]
+short_description = "Xoá mấy bài trùng trong hàng đợi."
+description = "Xoá hết mấy bài có cùng một link đã xuất hiện trước đó trong hàng đợi, giữ lại bài đầu tiên của mỗi link."
+
+[default.removeuser]
+short_description = "Xoá hết bài một người đã kêu."
+description = "Xoá hết bài trong hàng đợi do `user` kêu. Bài không ai kêu cả -- bài lưu từ trước khi có trường này, hay bài autoplay chọn -- thì được giữ lại."
+[default.removeuser.parameters]
+user = "Người có mấy bài bị xoá khỏi hàng đợi"
+
+[default.reverse]
+short_description = "Đảo ngược thứ tự hàng đợi."
+description = "Đảo ngược thứ tự hàng đợi, nên bài đang ở cuối sẽ được phát kế tiếp. Bài đang phát thì giữ nguyên."
+
+[default.repeat]
+short_description = "Chọn chế độ lặp lại: bài, cả hàng đợi, hay tắt."
+description = """Chọn chế độ lặp lại: `song` là phát lại đúng bài đang phát, `queue` là mỗi bài vừa phát xong được xếp lại cuối hàng đợi nên hàng đợi không bao giờ hết, và `off` là hết bài thì dừng.
+Không nhập gì thì đảo ngược trạng thái hiện tại của server, giống `/loop` ngày trước: `song` thành `off` và ngược lại."""
+[default.repeat.parameters]
+mode = "`off`, `song` hay `queue`; không nhập gì thì đảo ngược trạng thái đang có"
+
+[default.replay]
+short_description = "Nghe lại bài đang phát từ đầu."
+description = "Nghe lại bài đang phát từ đầu. Bài đang phát trực tiếp thì không có vị trí để tua, nên luồng phát được mở lại từ đầu."
+
+[default.seek]
+short_description = "Tua bài đang phát tới một thời điểm."
+description = "Nếu đang có bài được phát hoặc bị tạm dừng, tua tới đúng `time` giây. Giới hạn của `time` là `seek_limit` giây trong `config.toml`."
+[default.seek.parameters]
+time = "Thời điểm muốn tua, tính bằng giây"
+
+[default.swap]
+short_description = "Đổi chỗ hai bài trong hàng đợi."
+description = "Đổi chỗ hai bài ở vị trí `from` và `to` trong hàng đợi, đếm từ 1. Cả hai vị trí phải nằm trong hàng đợi; mấy bài khác giữ nguyên chỗ."
+[default.swap.parameters]
+from = "Vị trí bài thứ nhất, đếm từ 1"
+to = "Vị trí bài thứ hai, đếm từ 1"
+
+[default.shuffle]
+short_description = "Xáo hàng đợi lại."
+description = "Xáo hàng đợi lại."
+
+[default.skip]
+short_description = "Vote skip bài đang phát."
+description = """Vote skip bài đang phát. Người gọi bài thì skip được ngay, còn những người khác thì phải vote: một lần skip cần quá số người nghe trong voice channel (không tính bot), nhiều nhất là 3 phiếu. Số phiếu được xoá mỗi khi đổi sang bài khác."""
+
+[default.skipto]
+short_description = "Phát bài ở một vị trí trong hàng đợi."
+description = "Phát bài ở vị trí `position` trong hàng đợi và bỏ mấy bài trước nó. Cũng đi qua phiếu skip như `/skip`: người gọi bài đang phát thì phát ngay, còn những người khác thì phải vote."
+[default.skipto.parameters]
+position = "Vị trí bài muốn phát trong hàng đợi, đếm từ 1"
+
+[default.stop]
+short_description = "Dừng bài đang phát."
+description = "Dừng bài đang phát."
+
+[default.unban]
+short_description = "Bỏ ban một người."
+description = "Bỏ ban người chỉ định (`user`) nếu người đó đang bị ban, và người đó dùng lại được mọi lệnh. Chỉ admin hoặc chủ bot mới dùng được."
+[default.unban.parameters]
+user = "Người được bỏ ban"
+
+[default.volume]
+short_description = "Chỉnh âm lượng."
+description = "Chỉnh âm lượng về `value`, từ 0 (tắt tiếng) tới 200. Trên 100 là to hơn cả bài gốc. Âm lượng dùng chung cho cả server. Không nhập `value` thì bot báo âm lượng hiện tại."
+[default.volume.parameters]
+value = "Mức âm lượng, từ 0 tới 200"

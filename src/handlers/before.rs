@@ -1,6 +1,7 @@
 use crate::{
     message::TurtoMessageKind::BannedUserResponse,
     models::{alias::Context, error::CommandError},
+    shiba,
     utils::turto_say,
 };
 use std::{future::Future, pin::Pin};
@@ -36,7 +37,10 @@ pub fn pre_command(ctx: Context<'_>) -> Pin<Box<dyn Future<Output = ()> + Send +
     let user = ctx.author().id;
     let id = ctx.id();
 
-    let command_span = if let Some(guild) = ctx.guild_id() {
+    // A confession never names its author, not even in the log file.
+    let command_span = if !shiba::admin::should_log(command) {
+        info_span!("command", command)
+    } else if let Some(guild) = ctx.guild_id() {
         info_span!("command", command, %user, %guild, id)
     } else {
         info_span!("command", command, %user)
@@ -45,6 +49,9 @@ pub fn pre_command(ctx: Context<'_>) -> Pin<Box<dyn Future<Output = ()> + Send +
 
     let fut = async move {
         ctx.set_invocation_data(command_span_inner).await;
+        // Shiba writes every command it is given into its log channel, errors included,
+        // so the log is posted before the command runs.
+        shiba::admin::log_invocation(ctx).await;
     };
 
     Box::pin(fut.instrument(command_span))

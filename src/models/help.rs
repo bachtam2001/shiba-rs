@@ -5,6 +5,12 @@ use std::{collections::BTreeMap, path::Path, str::FromStr};
 /// Discord's hard limit on a slash command's description.
 const SHORT_DESCRIPTION_LIMIT: usize = 100;
 
+/// The Vietnamese help compiled into the binary, in the same `[default.<command>]` shape
+/// as a `help.toml`. Shiba speaks Vietnamese, so this — not the English in the registered
+/// [`CommandEntry`](crate::models::command::CommandEntry) — is what a server without a
+/// help file gets.
+const BUILT_IN_HELP: &str = include_str!("../../assets/help.vi.toml");
+
 /// The locales Discord accepts as keys in a localization map. Neither serenity nor poise
 /// exposes this list, and Discord rejects the whole command registration if it sees a key
 /// outside it — so an unrecognized locale is dropped at load rather than at startup.
@@ -92,16 +98,23 @@ impl ResolvedHelp<'_> {
 }
 
 impl HelpConfig {
+    /// Read a help file and build the config from its text. A file that is not there (or
+    /// cannot be read) is not an error: the built-in Vietnamese help is used instead.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, toml::de::Error> {
         let path = path.as_ref();
         let help_str = match std::fs::read_to_string(path) {
             Ok(s) => s,
             Err(error) => {
-                tracing::warn!(%error, path = %path.display(), "failed to load help messages, will use default");
-                return Ok(HelpConfig::default());
+                tracing::warn!(%error, path = %path.display(), "failed to load help messages, will use the built-in help");
+                BUILT_IN_HELP.to_owned()
             }
         };
-        let de = toml::Deserializer::parse(&help_str)?;
+        Self::from_str(&help_str)
+    }
+
+    /// Build the help config from the text of a help file.
+    fn from_str(help_str: &str) -> Result<Self, toml::de::Error> {
+        let de = toml::Deserializer::parse(help_str)?;
         let raw: RawHelpConfig = serde_ignored::deserialize(de, |path| {
             tracing::warn!(field = %path, "unknown help field ignored");
         })?;
@@ -271,6 +284,59 @@ mod tests {
         assert_eq!(*url_desc, "可選參數，要播放的連結");
     }
 
+    /// The built-in help is what a checkout without `help.toml` speaks: every command and
+    /// every parameter translated, and every preview inside Discord's limit.
+    #[test]
+    fn built_in_help_covers_every_command_and_parameter() {
+        let config = HelpConfig::from_str(BUILT_IN_HELP).expect("built-in help should parse");
+
+        for kind in registry().iter().copied() {
+            let entry = kind.entry();
+            let raw = config
+                .default
+                .get(&kind)
+                .unwrap_or_else(|| panic!("built-in help misses `{}`", entry.name));
+
+            let short = raw
+                .short_description
+                .as_deref()
+                .unwrap_or_else(|| panic!("`{}` has no short_description", entry.name));
+            assert!(
+                short.chars().count() <= SHORT_DESCRIPTION_LIMIT,
+                "`{}` short_description is {} characters",
+                entry.name,
+                short.chars().count()
+            );
+
+            assert!(
+                raw.description.is_some(),
+                "`{}` has no description",
+                entry.name
+            );
+
+            for param in entry.parameters {
+                assert!(
+                    raw.parameters.contains_key(param.name),
+                    "`{}` misses the parameter `{}`",
+                    entry.name,
+                    param.name
+                );
+            }
+        }
+    }
+
+    /// A missing help file must not fall back to English.
+    #[test]
+    fn missing_file_falls_back_to_built_in_help() {
+        let config = HelpConfig::load("target/absent-help/help.toml").expect("missing file is ok");
+        let resolved = config.resolve(None, kind("skip"));
+
+        assert_ne!(
+            resolved.short_description,
+            kind("skip").entry().short_description
+        );
+    }
+
     /// The example config is an *override* sample: the English text lives in the
     /// binary, so the example must not restate it. A `[default.<cmd>]` section here
     /// would be a second copy free to drift from the registered `CommandEntry`.
@@ -383,13 +449,11 @@ mod tests {
         );
     }
 
-    /// A `hide_in_help` command is not a `/help` choice — but its short description is
-    /// still registered with Discord and still localizable, so it must remain
-    /// resolvable by name.
+    /// Every command keeps its own help text and is reachable by name, including the one
+    /// whose `/help` is about itself: nothing is hidden from the command list any more.
     #[test]
-    fn command_hidden_from_help_still_resolves() {
+    fn every_command_is_reachable_by_name() {
         let help = kind("help");
-        assert!(help.entry().hide_in_help);
 
         let config = HelpConfig::load("help.example.toml").expect("example help should parse");
         let zh = config.resolve(Some("zh-TW"), help);

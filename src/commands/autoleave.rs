@@ -14,7 +14,7 @@ use tracing::{Span, instrument};
             - `silent`: turto will leave when no nothing is playing\n\
             - `off`: turto won't leave automatically"
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only, aliases("247"))]
 #[instrument(
     name = "autoleave",
     skip_all,
@@ -30,6 +30,7 @@ pub async fn autoleave(
     let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
     guild_data.config.auto_leave = toggle;
     drop(guild_data);
+    crate::db::persist(ctx.data(), guild_id).await;
 
     turto_say(ctx, SetAutoleave(toggle)).await?;
     Ok(())

@@ -14,6 +14,10 @@ pub enum CommandError {
     #[error("ytdl error: {0}")]
     YouTubeDl(#[from] YouTubeDlError),
 
+    /// A command that reads a third party over HTTP, such as `/lyrics`.
+    #[error("http error: {0}")]
+    Http(#[from] reqwest::Error),
+
     /// basically this won't happen, but just in case
     /// someone can somehow bypass the guild only restriction
     /// and invoke the command outside of a guild
@@ -37,6 +41,7 @@ impl CommandError {
                 YouTubeDlError::Stream(_) => "ytdl stream",
                 YouTubeDlError::UnsupportedStream(_) => "unsupported stream",
             },
+            Self::Http(_) => "http",
             Self::GuildOnly => "guild only",
             Self::InvalidOperation { cause: _ } => "invalid operation",
         }

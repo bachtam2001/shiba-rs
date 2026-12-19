@@ -1,24 +1,25 @@
 use crate::{
     message::TurtoMessageKind::{
-        BotNotInVoiceChannel, DifferentVoiceChannel, InvalidSeek, NotPlaying, SeekNotAllow,
-        SeekNotLongEnough, SeekSuccess,
+        BotNotInVoiceChannel, DifferentVoiceChannel, InvalidSeek, LiveSeek, NotPlaying,
+        SeekNotAllow, SeekNotLongEnough, SeekSuccess,
     },
     models::{alias::Context, error::CommandError},
     turto_command,
     utils::{
         guild::{GuildUtil, VoiceChannelState},
+        seek::seek_to,
         turto_say,
     },
+    ytdl::live,
 };
 use songbird::tracks::PlayMode;
-use std::time::Duration;
 use tracing::{Span, instrument};
 
 #[turto_command(
     short = "Seek the currently playing item to certain time",
     long = "If there is a currently playing or paused item, jump to the specified `time` in seconds."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "seek",
     skip_all,
@@ -62,7 +63,7 @@ pub async fn seek(
 
     // Clone out and release the guard before awaiting: `playing` is one map shared
     // by every guild, and a seek round-trip held under its read lock blocks the
-    // write `player::spawn_playback` needs to start a track anywhere.
+    // write `player::play_track` needs to start a track anywhere.
     let current = ctx
         .data()
         .playing
@@ -76,6 +77,13 @@ pub async fn seek(
         turto_say(ctx, NotPlaying).await?;
         return Ok(());
     };
+
+    // A live stream has no length and no position, so there is nothing to seek to.
+    let meta = ytdlfile.fetch_metadata().await?;
+    if live::is_live(&meta) {
+        turto_say(ctx, LiveSeek).await?;
+        return Ok(());
+    }
 
     if let Ok(track_state) = track_handle.get_info().await {
         if track_state.playing == PlayMode::Stop || track_state.playing == PlayMode::End {
@@ -102,7 +110,7 @@ pub async fn seek(
     }
 
     ctx.defer().await?;
-    track_handle.seek_async(Duration::from_secs(time)).await?;
+    seek_to(ctx, &ytdlfile, &track_handle, time as f64).await?;
 
     tracing::info!("seek success");
 

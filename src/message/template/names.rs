@@ -6,6 +6,7 @@ use strum::{AsRefStr, EnumCount, EnumIter, EnumString};
 pub enum TemplateName {
     NotPlaying,
     UserNotInVoiceChannel,
+    VoiceChannelNotFound,
     BotNotInVoiceChannel,
     DifferentVoiceChannel,
     Play,
@@ -37,9 +38,26 @@ pub enum TemplateName {
     EmptyPlaylist,
     Shuffle,
     ToggleRepeat,
+    ToggleAutoplay,
     InvalidPlaylistPage,
     RemoveMany,
     InvalidRemoveRange,
+    SkipVote,
+    AlreadyVoted,
+    Live,
+    NoFfmpeg,
+    LiveSeek,
+    MoveSuccess,
+    InvalidMoveRange,
+    NoHistory,
+    GrabDmClosed,
+    LyricsNotFound,
+    LiveLyrics,
+    LyricsCut,
+    NextUp,
+    NothingToRemove,
+    SwapSuccess,
+    Reversed,
 }
 
 impl TemplateName {
@@ -48,6 +66,9 @@ impl TemplateName {
         match self {
             NotPlaying => Template::parse("Not playing now."),
             UserNotInVoiceChannel => Template::parse("You are not in a voice channel."),
+            VoiceChannelNotFound => {
+                Template::parse("There is no voice channel called `{voice_channel}`.")
+            }
             BotNotInVoiceChannel => Template::parse("turto is not in a voice channel."),
             DifferentVoiceChannel => Template::parse("You are not in {bot_voice_channel}"),
             Play => Template::parse("▶️ {title}"),
@@ -87,11 +108,36 @@ impl TemplateName {
             EmptyPlaylist => Template::parse("The playlist is empty."),
             Shuffle => Template::parse("🔀✅"),
             ToggleRepeat => Template::parse("🔂{repeat_status}"),
+            ToggleAutoplay => Template::parse("Autoplay: `{autoplay_status}`"),
             InvalidPlaylistPage => Template::parse("There's only {total_pages} in the playlist."),
             RemoveMany => Template::parse("🗑️{removed_number}"),
             InvalidRemoveRange => {
                 Template::parse("Unable to remove from {from} to {to} in playlist")
             }
+            SkipVote => Template::parse("Đã vote skip, số vote hiện tại: **{votes}/{needed}**"),
+            AlreadyVoted => Template::parse("Bạn đã vote skip bài hát này rồi."),
+            Live => Template::parse("🔴 LIVE"),
+            NoFfmpeg => Template::parse("Live playback needs ffmpeg installed."),
+            LiveSeek => Template::parse("This is a live stream, so there is nothing to seek."),
+            MoveSuccess => Template::parse("Moved {title} from {from} to {to} in the playlist."),
+            InvalidMoveRange => Template::parse(
+                "There are only {length} items in the playlist, so {from} to {to} cannot be moved.",
+            ),
+            NoHistory => {
+                Template::parse("Nothing has been played yet, so there is no previous song.")
+            }
+            GrabDmClosed => {
+                Template::parse("Direct messages are closed, so the link could not be sent.")
+            }
+            LyricsNotFound => Template::parse("No lyrics were found for `{query}`."),
+            LiveLyrics => Template::parse("This is a live stream, so it has no lyrics."),
+            LyricsCut => Template::parse(
+                "The lyrics are longer than three messages, so only the first part is shown.",
+            ),
+            NextUp => Template::parse("Next up: {title}"),
+            NothingToRemove => Template::parse("There was nothing in the queue to remove."),
+            SwapSuccess => Template::parse("Swapped {from} and {to} in the playlist."),
+            Reversed => Template::parse("🔃 The playlist has been turned around."),
         }
     }
 }

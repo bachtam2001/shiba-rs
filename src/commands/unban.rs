@@ -43,6 +43,7 @@ pub async fn unban(
     let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
     let success = guild_data.config.banned.remove(&user);
     drop(guild_data);
+    crate::db::persist(ctx.data(), guild_id).await;
 
     tracing::info!("unban success");
 

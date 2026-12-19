@@ -6,44 +6,56 @@ use crate::{
         error::on_error,
     },
     models::{data::Data, guild::Guilds},
+    shiba,
 };
 use poise::{Framework, FrameworkOptions};
-use serenity::{Client, all::ClientBuilder, prelude::GatewayIntents};
-use songbird::SerenityInit;
-use std::{
-    path::{Path, PathBuf},
-    pin::Pin,
-    sync::Arc,
+use serenity::{
+    Client,
+    all::{ClientBuilder, CreateAllowedMentions},
+    prelude::GatewayIntents,
 };
-use tokio_cron_scheduler::JobScheduler;
-use tracing::{Instrument, error, info, info_span};
-use uuid::Uuid;
+use songbird::SerenityInit;
+use sqlx::sqlite::SqlitePool;
+use std::sync::Arc;
+use tracing::{error, info};
 
 pub struct Turto {
     client: Client,
     guild_data: Arc<Guilds>,
-    data_path: PathBuf,
+    db: SqlitePool,
 }
 
 impl Turto {
-    pub async fn new(
-        token: impl AsRef<str>,
-        data: Data,
-        data_path: impl AsRef<Path>,
-    ) -> Result<Self, serenity::Error> {
+    pub async fn new(token: impl AsRef<str>, data: Data) -> Result<Self, serenity::Error> {
+        // Shiba's text commands are appended to turto's own, they are registered as plain
+        // prefix commands and never feed `/help`.
+        let mut commands = create_commands(&data.config, &data.help);
+        commands.extend(shiba::commands());
+
         let options = FrameworkOptions {
-            commands: create_commands(&data.config, &data.help),
+            commands,
             command_check: Some(command_check),
             on_error,
             pre_command,
+            // Every reply is safe to send: no `@everyone`, no role and no user ping unless a
+            // reply asks for its own (the winner of `>roll`).
+            allowed_mentions: Some(reply_mentions()),
+            prefix_options: poise::PrefixFrameworkOptions {
+                prefix: Some(data.config.shiba.prefix.clone()),
+                case_insensitive_commands: true,
+                ..Default::default()
+            },
             ..Default::default()
         };
 
         let guild_data = data.guilds.clone();
+        let db = data.db.clone();
 
         let serenity_event_handler = SerenityEventHandler {
             playing: data.playing.clone(),
             guild_data: data.guilds.clone(),
+            games: data.games.clone(),
+            idle: data.idle.clone(),
         };
         let framework = Framework::builder()
             .setup(|ctx, _ready, framework| {
@@ -54,18 +66,18 @@ impl Turto {
             })
             .options(options)
             .build();
-        let intents = GatewayIntents::non_privileged();
+        // Prefix commands see nothing without the message content of every message.
+        let intents = GatewayIntents::non_privileged() | GatewayIntents::MESSAGE_CONTENT;
         let client = ClientBuilder::new(token, intents)
             .framework(framework)
             .event_handler(serenity_event_handler)
             .register_songbird()
             .await?;
 
-        let data_path = data_path.as_ref().to_path_buf();
         Ok(Self {
             client,
             guild_data,
-            data_path,
+            db,
         })
     }
 
@@ -73,36 +85,49 @@ impl Turto {
         self.client.start().await
     }
 
+    /// Store every server's row before the process ends. Every change is already written
+    /// by [`crate::db::persist`]; this is the last one, and the one that closes the file.
     pub async fn shutdown(&mut self) {
         self.client.shard_manager.shutdown_all().await;
-        match self.guild_data.save(&self.data_path) {
-            Ok(bytes) => info!(bytes, path = %self.data_path.display(), "data saved"),
-            Err(err) => {
-                error!(error = ?err, path = %self.data_path.display(), "failed to save data")
-            }
+        match self.guild_data.save_db(&self.db).await {
+            Ok(servers) => info!(servers, "data saved"),
+            Err(err) => error!(error = ?err, "failed to save data"),
         }
     }
+}
 
-    pub fn auto_save_job(
-        &self,
-    ) -> impl FnMut(Uuid, JobScheduler) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync + 'static
-    {
-        let data_path = self.data_path.clone();
-        let guilds = self.guild_data.clone();
-        move |_uuid, _job_scheduler| {
-            let data_path = data_path.clone();
-            let guilds = guilds.clone();
-            Box::pin(
-                async move {
-                    match guilds.save(&data_path) {
-                        Ok(bytes) => info!(bytes, path = %data_path.display(), "data auto saved"),
-                        Err(err) => {
-                            error!(error = ?err, path = %data_path.display(), "failed to auto save data")
-                        }
-                    }
-                }
-                .instrument(info_span!("job", kind = "auto_save")),
-            )
-        }
+/// The mentions every reply is allowed to carry: none.
+///
+/// Shiba's replies carry what players typed -- a name, a search, a guess -- so a reply that
+/// let `@everyone` or a role through would let a player ping the whole server from inside a
+/// sentence. A reply that means to ping somebody, like the winner of `>roll`, sets its own.
+pub fn reply_mentions() -> CreateAllowedMentions {
+    CreateAllowedMentions::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reply_mentions;
+
+    /// The framework default pings nobody: no `@everyone`, no role, no user.
+    #[test]
+    fn the_default_reply_pings_nobody() {
+        let body = serde_json::to_value(reply_mentions()).expect("the mentions are JSON");
+
+        assert_eq!(
+            body["parse"].as_array().map(Vec::len),
+            Some(0),
+            "nothing in a message is parsed as a mention"
+        );
+        assert_eq!(
+            body["users"].as_array().map(Vec::len),
+            Some(0),
+            "no user is named"
+        );
+        assert_eq!(
+            body["roles"].as_array().map(Vec::len),
+            Some(0),
+            "no role is named"
+        );
     }
 }

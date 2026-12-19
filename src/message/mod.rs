@@ -1,5 +1,8 @@
 use crate::{
-    models::{alias::Context, autoleave::AutoleaveType, guild::volume::GuildVolume},
+    models::{
+        alias::Context, autoleave::AutoleaveType, guild::repeat::RepeatMode,
+        guild::volume::GuildVolume,
+    },
     utils::misc::ToEmoji,
 };
 use serenity::{
@@ -25,6 +28,12 @@ impl<'a> TurtoMessage<'a> {
 pub enum TurtoMessageKind<'a> {
     NotPlaying,
     UserNotInVoiceChannel,
+    /// `/join` was given a channel that is not a voice channel, or that no channel is
+    /// named after. The argument is what the caller typed, so the reply must not let it
+    /// ping anyone.
+    VoiceChannelNotFound {
+        channel: &'a str,
+    },
     BotNotInVoiceChannel,
     DifferentVoiceChannel {
         bot: ChannelId,
@@ -83,7 +92,9 @@ pub enum TurtoMessageKind<'a> {
     },
     BannedUserResponse,
     Shuffle,
-    SetRepeat(bool),
+    /// `/repeat` set what repeats: nothing, the song, or the whole queue.
+    SetRepeat(RepeatMode),
+    SetAutoplay(bool),
     EmptyPlaylist,
     InvalidPlaylistPage {
         total_pages: usize,
@@ -91,6 +102,56 @@ pub enum TurtoMessageKind<'a> {
     RemoveMany {
         removed_number: usize,
     },
+    SkipVote {
+        votes: usize,
+        needed: usize,
+    },
+    AlreadyVoted,
+    /// The marker a live source is shown under: it has no title, no length and no
+    /// position, so there is nothing else to report.
+    Live,
+    /// A live source was asked for and ffmpeg is not on PATH.
+    NoFfmpeg,
+    /// `/seek` on a live source.
+    LiveSeek,
+    /// `/move` put a queued song somewhere else in the queue.
+    MoveSuccess {
+        title: &'a str,
+        from: usize,
+        to: usize,
+    },
+    /// `/move` was given positions outside the queue.
+    InvalidMoveRange {
+        from: usize,
+        to: usize,
+        length: usize,
+    },
+    /// `/back` on a server that has played nothing yet.
+    NoHistory,
+    /// `/grab` could not send anything, because the caller's DMs are closed.
+    GrabDmClosed,
+    /// `/lyrics` found nothing for the song asked for. The argument is what the caller
+    /// typed, so the reply must not let it ping anyone.
+    LyricsNotFound {
+        query: &'a str,
+    },
+    /// `/lyrics` on a live source, which has no recorded words.
+    LiveLyrics,
+    /// The lyrics ran past the embeds that were posted, so the rest was left out.
+    LyricsCut,
+    /// `/nextup` names the song that plays after the one that is playing.
+    NextUp {
+        title: &'a str,
+    },
+    /// A queue edit found nothing to take out of the queue.
+    NothingToRemove,
+    /// `/swap` traded two places in the queue.
+    SwapSuccess {
+        from: usize,
+        to: usize,
+    },
+    /// `/reverse` turned the queue around.
+    Reversed,
 }
 
 impl Display for TurtoMessage<'_> {
@@ -122,6 +183,9 @@ impl Display for TurtoMessage<'_> {
         match self.kind {
             NotPlaying => render!(NotPlaying),
             UserNotInVoiceChannel => render!(UserNotInVoiceChannel),
+            VoiceChannelNotFound { channel } => {
+                render!(VoiceChannelNotFound, ("voice_channel", channel))
+            }
             BotNotInVoiceChannel => render!(BotNotInVoiceChannel),
             DifferentVoiceChannel { bot } => {
                 render!(DifferentVoiceChannel, ("bot_voice_channel", bot.mention()))
@@ -180,8 +244,13 @@ impl Display for TurtoMessage<'_> {
             BannedUserResponse => render!(BannedUserRepsonse),
             Shuffle => render!(Shuffle),
             SetRepeat(repeat) => match repeat {
-                true => render!(ToggleRepeat, ("repeat_status", "✅")),
-                false => render!(ToggleRepeat, ("repeat_status", "❎")),
+                RepeatMode::Off => render!(ToggleRepeat, ("repeat_status", "off")),
+                RepeatMode::Song => render!(ToggleRepeat, ("repeat_status", "song")),
+                RepeatMode::Queue => render!(ToggleRepeat, ("repeat_status", "queue")),
+            },
+            SetAutoplay(autoplay) => match autoplay {
+                true => render!(ToggleAutoplay, ("autoplay_status", "on")),
+                false => render!(ToggleAutoplay, ("autoplay_status", "off")),
             },
             EmptyPlaylist => render!(EmptyPlaylist),
             InvalidPlaylistPage { total_pages } => {
@@ -190,6 +259,22 @@ impl Display for TurtoMessage<'_> {
             RemoveMany { removed_number } => {
                 render!(RemoveMany, ("removed_number", removed_number.to_emoji()))
             }
+            SkipVote { votes, needed } => render!(SkipVote, votes, needed),
+            AlreadyVoted => render!(AlreadyVoted),
+            Live => render!(Live),
+            NoFfmpeg => render!(NoFfmpeg),
+            LiveSeek => render!(LiveSeek),
+            MoveSuccess { title, from, to } => render!(MoveSuccess, title, from, to),
+            InvalidMoveRange { from, to, length } => render!(InvalidMoveRange, from, to, length),
+            NoHistory => render!(NoHistory),
+            GrabDmClosed => render!(GrabDmClosed),
+            LyricsNotFound { query } => render!(LyricsNotFound, ("query", query)),
+            LiveLyrics => render!(LiveLyrics),
+            LyricsCut => render!(LyricsCut),
+            NextUp { title } => render!(NextUp, title),
+            NothingToRemove => render!(NothingToRemove),
+            SwapSuccess { from, to } => render!(SwapSuccess, from, to),
+            Reversed => render!(Reversed),
         }
     }
 }

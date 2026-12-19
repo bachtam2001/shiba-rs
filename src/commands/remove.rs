@@ -21,7 +21,7 @@ enum RemoveType {
             1. You can delete the item at position `which` in the playlist, by specifying the `which` parameter.\n\
             2. You can delete all items between positions `which` and `to_which` in the playlist, by specifying both `which` and `to_which` parameters."
 )]
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, prefix_command, guild_only)]
 #[instrument(
     name = "remove",
     skip_all,
@@ -55,22 +55,21 @@ pub async fn remove(
     let length = guild_data.playlist.len();
 
     match remove_item {
-        RemoveType::Index(index) => {
-            match guild_data.playlist.remove(index) {
-                Some(removed) => {
-                    drop(guild_data);
+        RemoveType::Index(index) => match guild_data.playlist.remove(index) {
+            Some(removed) => {
+                drop(guild_data);
+                crate::db::persist(ctx.data(), guild_id).await;
 
-                    let title = removed.title().unwrap_or_default();
-                    tracing::info!(removed = removed.url(), "remove single success");
-                    turto_say(ctx, Remove { title }).await?;
-                }
-                None => {
-                    drop(guild_data);
-
-                    turto_say(ctx, InvalidRemove { length }).await?;
-                }
+                let title = removed.title().unwrap_or_default();
+                tracing::info!(removed = removed.url(), "remove single success");
+                turto_say(ctx, Remove { title }).await?;
             }
-        }
+            None => {
+                drop(guild_data);
+
+                turto_say(ctx, InvalidRemove { length }).await?;
+            }
+        },
         RemoveType::Range { from, to } => {
             // `to` is already the exclusive end (`to_which` is inclusive), so the
             // range is valid iff `from < to <= length`. `to > length` rather than
@@ -94,6 +93,7 @@ pub async fn remove(
                 })
                 .collect::<Vec<_>>();
             drop(guild_data);
+            crate::db::persist(ctx.data(), guild_id).await;
 
             tracing::info!(items = drained.len(), "remove multiple success");
 

@@ -3,23 +3,47 @@ use std::time::Duration;
 
 mod about;
 mod autoleave;
+mod autoplay;
+mod back;
+mod backward;
 mod ban;
 mod clear;
+pub mod collection;
+pub mod filter;
+mod forward;
+mod grab;
+pub mod guess;
 mod help;
+mod history;
 mod insert;
 mod join;
+pub mod leaderboard;
 mod leave;
+mod lyrics;
+mod move_item;
 mod pause;
 mod play;
 mod playlist;
 mod playwhat;
+pub mod profile;
 mod queue;
+pub mod radio;
 mod remove;
+mod removeabsent;
+mod removedupes;
+mod removelast;
+mod removeuser;
 mod repeat;
+mod replay;
+mod reverse;
+pub mod search;
 mod seek;
 mod shuffle;
 mod skip;
+mod skipto;
 mod stop;
+mod swap;
+pub mod topsongs;
 mod unban;
 mod volume;
 
@@ -66,8 +90,7 @@ pub fn create_commands(config: &TurtoConfig, help_config: &HelpConfig) -> Vec<Co
 
 #[cfg(test)]
 mod tests {
-    use crate::models::command::{CommandKind, registry};
-    use poise::ChoiceParameter;
+    use crate::{commands::help::matching, models::command::registry};
     use std::collections::HashSet;
 
     /// Every command's registration must match its real [`poise::command`] signature:
@@ -91,17 +114,29 @@ mod tests {
         }
     }
 
-    /// Discord rejects a slash command whose argument offers more than 25 choices, so
-    /// `/help` breaks once there are more than 25 documented commands.
+    /// `/help` takes its command name by autocomplete instead of a choice list, so no
+    /// command is left out to fit a limit: every registered command is offered when its
+    /// name is typed.
     #[test]
-    fn help_choices_fit_discord_limit() {
-        let choices = CommandKind::list();
+    fn every_registered_command_is_offered_by_the_help_autocomplete() {
+        for kind in registry() {
+            let offered = matching(kind.name());
+
+            assert!(
+                offered.iter().any(|name| name == kind.name()),
+                "`{}` is not offered by the `/help` autocomplete",
+                kind.name()
+            );
+        }
+
+        // The typed prefix is what keeps the suggestions inside Discord's 25.
+        assert_eq!(matching("sk"), vec!["skip", "skipto"]);
+
+        let everything = matching("");
         assert!(
-            choices.len() <= 25,
-            "`/help` offers {} choices, Discord allows at most 25",
-            choices.len()
+            everything.len() <= 25,
+            "`/help` offers {} suggestions, Discord allows at most 25",
+            everything.len()
         );
-        // `help` itself has no help page, so it must not be selectable.
-        assert!(CommandKind::from_name("help").is_none());
     }
 }

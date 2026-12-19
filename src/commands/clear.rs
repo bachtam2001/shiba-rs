@@ -21,6 +21,7 @@ pub async fn clear(ctx: Context<'_>) -> Result<(), CommandError> {
 
     guild_data.playlist.clear();
     drop(guild_data);
+    crate::db::persist(ctx.data(), guild_id).await;
 
     turto_say(ctx, RemoveAll).await?;
     Ok(())

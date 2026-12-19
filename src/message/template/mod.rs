@@ -4,6 +4,11 @@ use strum::IntoEnumIterator;
 pub mod names;
 use names::TemplateName;
 
+/// The Vietnamese templates compiled into the binary, in the same `[default]` shape as a
+/// `templates.toml`. Shiba speaks Vietnamese, so this — not the English in
+/// [`TemplateName::default_template`] — is what a server without a templates file gets.
+pub const BUILT_IN_TEMPLATES: &str = include_str!("../../../assets/templates.vi.toml");
+
 #[derive(Debug)]
 pub struct Templates {
     default: HashMap<TemplateName, Template>,
@@ -11,17 +16,25 @@ pub struct Templates {
 }
 
 impl Templates {
+    /// Read a templates file and build the templates from its text. A file that is not
+    /// there (or cannot be read) is not an error: the built-in Vietnamese templates are
+    /// used instead, so the bot always has text to say.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, toml::de::Error> {
         let path = path.as_ref();
         let templates_str = match std::fs::read_to_string(path) {
             Ok(s) => s,
             Err(error) => {
-                tracing::warn!(%error, path = %path.display(), "failed to read templates, will use default templates");
-                return Ok(Templates::default());
+                tracing::warn!(%error, path = %path.display(), "failed to read templates, will use the built-in templates");
+                BUILT_IN_TEMPLATES.to_owned()
             }
         };
+        Self::from_str(&templates_str)
+    }
+
+    /// Build the templates from the text of a templates file.
+    fn from_str(templates_str: &str) -> Result<Self, toml::de::Error> {
         let mut templates_map =
-            toml::from_str::<HashMap<String, HashMap<String, String>>>(&templates_str)?;
+            toml::from_str::<HashMap<String, HashMap<String, String>>>(templates_str)?;
 
         // override default locale
         let mut default = Self::build_default();
@@ -185,8 +198,57 @@ where
 
 #[cfg(test)]
 mod test {
-    use super::{Template, Templates, Token, names::TemplateName};
+    use super::{BUILT_IN_TEMPLATES, Template, Templates, Token, names::TemplateName};
     use strum::IntoEnumIterator;
+
+    /// The argument names a template consumes, in order.
+    fn args(template: &Template) -> Vec<String> {
+        template
+            .tokens
+            .iter()
+            .filter_map(|token| match token {
+                Token::Arg(arg) => Some(arg.clone()),
+                Token::Text(_) => None,
+            })
+            .collect()
+    }
+
+    /// The built-in templates are what a checkout without `templates.toml` speaks, so
+    /// every template has to be translated and the callers' arguments have to survive.
+    #[test]
+    fn built_in_templates_cover_every_template_with_the_same_arguments() {
+        let built_in =
+            Templates::from_str(BUILT_IN_TEMPLATES).expect("built-in templates should parse");
+        let english = Templates::build_default();
+
+        for template_name in TemplateName::iter() {
+            let vi = built_in
+                .default
+                .get(&template_name)
+                .unwrap_or_else(|| panic!("built-in templates miss `{}`", template_name.as_ref()));
+            assert_eq!(
+                args(vi),
+                args(english.get(&template_name).unwrap()),
+                "built-in `{}` takes different arguments",
+                template_name.as_ref()
+            );
+        }
+    }
+
+    /// A missing templates file must not fall back to English: Shiba is Vietnamese.
+    #[test]
+    fn missing_file_falls_back_to_built_in_templates() {
+        let templates = Templates::load("target/absent-templates/templates.toml")
+            .expect("a missing file is not an error");
+
+        assert_eq!(
+            templates
+                .get_with_fallback(TemplateName::EmptyPlaylist, None)
+                .renderer()
+                .render(),
+            "Hàng đợi rỗng."
+        );
+    }
 
     #[test]
     fn test_template_parse() {

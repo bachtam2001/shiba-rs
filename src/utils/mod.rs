@@ -4,7 +4,7 @@ use crate::{
         TurtoMessageKind::{self, Join},
     },
     models::{alias::Context, error::CommandError, playing::PlayState},
-    ytdl::YouTubeDlMetadata,
+    ytdl::{YouTubeDlMetadata, live},
 };
 use poise::ReplyHandle;
 use reqwest::Client;
@@ -19,8 +19,11 @@ use tokio::sync::Mutex;
 
 pub mod guild;
 pub mod json;
+pub mod lyrics;
 pub mod misc;
 pub mod queue;
+pub mod radio;
+pub mod seek;
 
 static HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
 
@@ -95,7 +98,16 @@ pub fn create_playing_embed(
     if let Some(webpage_url) = ytdl_data.webpage_url.as_deref() {
         embed = embed.url(webpage_url);
     }
-    if let Some(title) = ytdl_data.title.as_deref() {
+    // A live source has no state to report: it is neither paused nor finished, and it has
+    // no length, so it is shown as what it is.
+    if live::is_live(ytdl_data) {
+        let name = live::live_name(
+            ytdl_data.title.as_deref(),
+            ytdl_data.webpage_url.as_deref().unwrap_or(&ytdl_data.url),
+        );
+        let label = TurtoMessage::new(ctx, TurtoMessageKind::Live).to_string();
+        embed = embed.title(format!("{label} · {name}"));
+    } else if let Some(title) = ytdl_data.title.as_deref() {
         match play_mode {
             Some(play_mode) => {
                 let kind = match play_mode {
@@ -131,3 +143,4 @@ pub fn create_playing_embed(
     }
     embed
 }
+pub mod queue_ops;

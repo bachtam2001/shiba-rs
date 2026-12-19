@@ -1,7 +1,7 @@
 use paste::paste;
 use serde::{Deserialize, Serialize};
-use serenity::model::prelude::UserId;
-use std::{path::Path, sync::Arc};
+use serenity::model::prelude::{ChannelId, GuildId, UserId};
+use std::{collections::HashMap, path::Path, sync::Arc};
 use tracing::warn;
 
 /// Define config structs
@@ -61,12 +61,53 @@ define_config! {
         pub command_delay: u64 = 1,
         /// The owner of this bot, denoted by a Discord user id
         pub owner: Option<UserId> = None,
-        /// Whether the data is saved at intervals, otherwise it is only saved on shutdown
-        pub auto_save: bool = true,
-        /// The interval of auto saving, denoted by seconds
-        pub auto_save_interval: u64 = 3600,
         /// The config of the yt-dlp sidecar
         pub ytdlp: Arc<YtdlpConfig> = Arc::new(YtdlpConfig::default()),
+        /// The config of Shiba's own commands, the `[shiba]` table of `config.toml`
+        pub shiba: ShibaConfig = ShibaConfig::default(),
+    }
+}
+
+define_config! {
+    /// Shiba's own settings, corresponding to the `[shiba]` table of `config.toml`. The
+    /// defaults are the ids the Python Shiba hardcoded, so a config file that never
+    /// mentions `[shiba]` behaves like it did.
+    pub struct ShibaConfig {
+        /// The prefix of Shiba's text commands
+        pub prefix: String = ">".to_owned(),
+        /// Where the command log is posted, `None` leaves logging off
+        pub log_channel: Option<ChannelId> = None,
+        /// Where each server's confessions are posted, per guild
+        pub confession_channels: HashMap<GuildId, ChannelId> = HashMap::from([
+            (GuildId::new(447040511681757184), ChannelId::new(932706258102919238)),
+        ]),
+        /// The playlist `>guess start` takes its songs from when none is given, per server
+        pub guess_playlist: Option<String> = None,
+        /// The channels `>delete` may run in
+        pub purge_channels: Vec<ChannelId> = vec![
+            ChannelId::new(899925135279132683),
+            ChannelId::new(789157458647711785),
+            ChannelId::new(791112384924090389),
+        ],
+    }
+}
+
+impl ShibaConfig {
+    /// `PREFIX` and `LOG_CHANNEL` from `.env` win over `config.toml`; empty values are ignored.
+    pub fn apply_env(&mut self, get: impl Fn(&str) -> Option<String>) {
+        let get = |key| {
+            get(key)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        if let Some(prefix) = get("PREFIX") {
+            self.prefix = prefix;
+        }
+        match get("LOG_CHANNEL").map(|v| v.parse::<u64>()) {
+            Some(Ok(id)) if id != 0 => self.log_channel = Some(ChannelId::new(id)),
+            Some(_) => tracing::warn!("LOG_CHANNEL is not a channel id; ignored"),
+            None => {}
+        }
     }
 }
 
@@ -116,5 +157,91 @@ impl TurtoConfig {
             return owner == user;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Shiba's settings are the ids the Python bot hardcoded, so a config that says
+    /// nothing about `[shiba]` still gets them.
+    #[test]
+    fn env_overrides_prefix_and_log_channel() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |key: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let mut shiba = ShibaConfig::default();
+        shiba.apply_env(env(&[("PREFIX", " ! "), ("LOG_CHANNEL", "123")]));
+        assert_eq!(shiba.prefix, "!");
+        assert_eq!(shiba.log_channel, Some(ChannelId::new(123)));
+
+        let mut shiba = ShibaConfig::default();
+        shiba.apply_env(env(&[("PREFIX", ""), ("LOG_CHANNEL", "abc")]));
+        assert_eq!(shiba.prefix, ">", "an empty PREFIX keeps the default");
+        assert_eq!(shiba.log_channel, None, "a bad LOG_CHANNEL is ignored");
+    }
+
+    #[test]
+    fn shiba_defaults_are_shibas_own_settings() {
+        let shiba = ShibaConfig::default();
+
+        assert_eq!(shiba.prefix, ">", "the prefix Shiba is called with");
+        assert_eq!(
+            shiba.log_channel, None,
+            "logging is off until a channel is set"
+        );
+        assert_eq!(
+            shiba
+                .confession_channels
+                .get(&GuildId::new(447040511681757184)),
+            Some(&ChannelId::new(932706258102919238)),
+            "the confession channel of the known server"
+        );
+        assert_eq!(
+            shiba.purge_channels,
+            vec![
+                ChannelId::new(899925135279132683),
+                ChannelId::new(789157458647711785),
+                ChannelId::new(791112384924090389),
+            ],
+            "the channels `>delete` is allowed in"
+        );
+    }
+
+    /// A `config.toml` written before Shiba had settings has no `[shiba]` table at all;
+    /// failing to load one would cost every other setting too.
+    #[test]
+    fn a_config_without_shiba_loads() {
+        let file = tempfile::NamedTempFile::new().expect("temp file");
+        std::fs::write(file.path(), "allow_seek = true\ncommand_delay = 2\n").expect("write");
+
+        let config = TurtoConfig::load(file.path()).expect("a config without [shiba] must load");
+
+        assert_eq!(config.shiba.prefix, ">", "the default prefix still applies");
+        assert_eq!(config.command_delay, 2, "the rest of the file still loads");
+    }
+
+    /// `config.example.toml` is what a new bot owner copies, so its `[shiba]` table has
+    /// to be the same shape the config loads.
+    #[test]
+    fn the_example_config_carries_the_shiba_table() {
+        let config = TurtoConfig::load("config.example.toml").expect("the example config parses");
+
+        assert_eq!(config.shiba.prefix, ">");
+        assert_eq!(config.shiba.log_channel, None);
+        assert_eq!(config.shiba.purge_channels.len(), 3);
+        assert_eq!(
+            config
+                .shiba
+                .confession_channels
+                .get(&GuildId::new(447040511681757184)),
+            Some(&ChannelId::new(932706258102919238))
+        );
     }
 }

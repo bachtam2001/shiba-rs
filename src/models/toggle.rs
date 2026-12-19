@@ -1,6 +1,6 @@
 use poise::ChoiceParameter;
 
-#[derive(ChoiceParameter, strum::Display)]
+#[derive(ChoiceParameter, Debug, strum::Display)]
 #[strum(serialize_all = "snake_case")]
 pub enum ToggleOption {
     #[name = "on"]
