@@ -1,0 +1,3 @@
+# sqlx checksums the migration bytes; a CRLF checkout on Windows would record a checksum
+# no Linux build matches.
+*.sql text eol=lf
