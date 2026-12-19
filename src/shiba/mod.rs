@@ -149,12 +149,28 @@ pub fn resolve_name(ctx: Context<'_>, typed: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::{
-        commands::create_commands,
+        bot::all_commands,
         models::{config::TurtoConfig, help::HelpConfig},
     };
     use std::collections::HashMap;
+
+    /// Every prefix name and alias reaches its own command through poise's real lookup,
+    /// which stops at the first name match even when that command is slash-only. `>help`
+    /// used to hit the slash-only `/help` and get no reply.
+    #[test]
+    fn every_prefix_name_dispatches_to_a_prefix_command() {
+        let commands = all_commands(&TurtoConfig::default(), &HelpConfig::default());
+        for command in commands.iter().filter(|c| c.prefix_action.is_some()) {
+            let names = std::iter::once(&command.name).chain(&command.aliases);
+            for name in names {
+                let (found, _, _) = poise::find_command(&commands, name, true, &mut Vec::new())
+                    .unwrap_or_else(|| panic!("`>{name}` finds no command"));
+                assert!(found.prefix_action.is_some(), "`>{name}` lands on a slash-only command");
+                assert_eq!(found.name, command.name, "`>{name}` lands on the wrong command");
+            }
+        }
+    }
 
     /// The prefix framework dispatches by name, so two commands claiming the same name
     /// or alias would make one of them unreachable. Comparison is case-insensitive
@@ -164,8 +180,7 @@ mod tests {
         let config = TurtoConfig::default();
         let mut owners: HashMap<String, String> = HashMap::new();
 
-        let mut turto = create_commands(&config, &HelpConfig::default());
-        turto.extend(commands());
+        let turto = all_commands(&config, &HelpConfig::default());
 
         // Slash-only commands never meet the prefix parser, so `>queue` may show the
         // list while `/queue` adds a song.

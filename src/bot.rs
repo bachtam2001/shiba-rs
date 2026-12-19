@@ -5,7 +5,7 @@ use crate::{
         before::{command_check, pre_command},
         error::on_error,
     },
-    models::{data::Data, guild::Guilds},
+    models::{alias::Command, config::TurtoConfig, data::Data, guild::Guilds, help::HelpConfig},
     shiba,
 };
 use poise::{Framework, FrameworkOptions};
@@ -27,13 +27,8 @@ pub struct Turto {
 
 impl Turto {
     pub async fn new(token: impl AsRef<str>, data: Data) -> Result<Self, serenity::Error> {
-        // Shiba's text commands are appended to turto's own, they are registered as plain
-        // prefix commands and never feed `/help`.
-        let mut commands = create_commands(&data.config, &data.help);
-        commands.extend(shiba::commands());
-
         let options = FrameworkOptions {
-            commands,
+            commands: all_commands(&data.config, &data.help),
             command_check: Some(command_check),
             on_error,
             pre_command,
@@ -94,6 +89,20 @@ impl Turto {
             Err(err) => error!(error = ?err, "failed to save data"),
         }
     }
+}
+
+/// Turto's commands plus Shiba's text commands (plain prefix commands that never feed
+/// `/help`), with every prefix-capable command first.
+///
+/// poise's prefix lookup stops at the first command whose name matches and only then asks
+/// whether it has a prefix action, so a slash-only `/help` listed before Shiba's `>help`
+/// made `>help` silently do nothing. The sort is stable, and slash registration does not
+/// care about order.
+pub fn all_commands(config: &TurtoConfig, help: &HelpConfig) -> Vec<Command> {
+    let mut commands = create_commands(config, help);
+    commands.extend(shiba::commands());
+    commands.sort_by_key(|c| c.prefix_action.is_none());
+    commands
 }
 
 /// The mentions every reply is allowed to carry: none.
