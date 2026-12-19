@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   image:
+    # `:latest` is what the Dell runs, so a manual run from another branch must not publish it.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
