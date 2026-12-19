@@ -5,7 +5,7 @@ Date: 2026-12-18. Branch: `feat/shiba-migration`.
 ## Intent
 
 One Discord bot for one friend server. It replaces the Python Shiba
-(`F:\Coding\Shiba-the-house-keeper-DiscordBot`, left untouched), keeps Shiba's name, commands and
+([Shiba-the-house-keeper-DiscordBot](https://github.com/minhtringuyennn/Shiba-the-house-keeper-DiscordBot), left untouched), keeps Shiba's name, commands and
 Vietnamese voice, and starts songs faster than the old bot did.
 
 ## Approaches considered

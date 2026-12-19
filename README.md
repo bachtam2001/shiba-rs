@@ -1,7 +1,7 @@
 # Shiba
 
 Một bot Discord đơn giản cho server của tác giả: nhạc, trò chơi và vài lệnh vui, viết bằng Rust
-trên [turto](https://github.com/phoxwupsh/turto) của `phoxwupsh`. Bot thay cho con bot Python cũ, giữ nguyên
+trên [turto](https://github.com/phoxwupsh/turto) của `phoxwupsh`. Bot thay cho [con bot Python cũ](https://github.com/minhtringuyennn/Shiba-the-house-keeper-DiscordBot), giữ nguyên
 tên, lệnh và cách nói của nó.
 
 Lệnh nhạc dùng slash command (`/play`, `/skip`), còn mấy lệnh khác thì gõ với prefix `>` (`>mock`, `>help`).

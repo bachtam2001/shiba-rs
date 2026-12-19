@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Source of truth for text, aliases, URLs and emoji: `F:\Coding\Shiba-the-house-keeper-DiscordBot` (read only). Copy text exactly, including Vietnamese diacritics and `<:name:id>` emoji.
+- Source of truth for text, aliases, URLs and emoji: [Shiba-the-house-keeper-DiscordBot](https://github.com/minhtringuyennn/Shiba-the-house-keeper-DiscordBot) (read only). Copy text exactly, including Vietnamese diacritics and `<:name:id>` emoji.
 - Shiba commands never use `#[turto_command]`; they use `#[poise::command(prefix_command, ...)]`.
 - Every reply that contains user text sets `CreateAllowedMentions::new()` (nobody pinged), except the winner mention in `roll` and `rollroom`.
 - Any message built from user text is cut to 2000 characters with `clip` (Task 3).
