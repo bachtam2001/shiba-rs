@@ -7,8 +7,8 @@ services:
       # The database inside the mounted directory, so its WAL files land beside it.
       - DATABASE_URL=sqlite:///app/data/shiba.db?mode=rwc
     volumes:
+      # No help.toml or templates.toml: the built-in ones are Shiba's Vietnamese, and the
+      # example files are turto's English.
       - ./config.example.toml:/app/config.toml
-      - ./help.example.toml:/app/help.toml
-      - ./templates.example.toml:/app/templates.toml
       # The data directory, so the queues and settings outlive the container
       - ./data:/app/data

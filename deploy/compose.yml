@@ -1,0 +1,15 @@
+# The bot on bachtam2001-dell, in /root/shiba. `.env` beside this file holds the token.
+# No config, help or templates files are mounted: the built-in defaults are Shiba's own.
+services:
+  bot:
+    image: ghcr.io/bachtam2001/shiba-rs:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DATABASE_URL=sqlite:///app/data/shiba.db?mode=rwc
+    volumes:
+      # The queues and settings, with the database's -wal and -shm beside it
+      - ./data:/app/data
+      # uv, CPython, yt-dlp and bun, so a new image doesn't download them again
+      - ./uv:/app/uv
+      - ./bun:/app/bun

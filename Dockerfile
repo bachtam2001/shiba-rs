@@ -8,6 +8,8 @@ COPY turto-macros ./turto-macros
 COPY src ./src
 # The migrations are compiled in with `sqlx::migrate!()`.
 COPY migrations ./migrations
+# The fonts, memes and the Vietnamese help and templates are compiled in with `include_*!`.
+COPY assets ./assets
 RUN cargo build --release
 
 FROM alpine:latest
