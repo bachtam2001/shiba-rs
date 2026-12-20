@@ -200,13 +200,17 @@ pub fn help_embed(prefix: &str) -> CreateEmbed {
         )
 }
 
-/// Shiba's own help. The music commands also answer to the prefix, so the full list
-/// stays in `/help`.
+/// Shiba's own help. `>help <command>` answers like `/help <command>`; with nothing
+/// typed it shows the overview.
 #[poise::command(prefix_command)]
-pub async fn help(ctx: Context<'_>) -> Result<(), CommandError> {
+pub async fn help(ctx: Context<'_>, command: Option<String>) -> Result<(), CommandError> {
+    let embed = match command {
+        Some(name) => crate::commands::help::command_embed(ctx, &name)?,
+        None => help_embed(&ctx.data().config.shiba.prefix),
+    };
     ctx.send(
         CreateReply::default()
-            .embed(help_embed(&ctx.data().config.shiba.prefix))
+            .embed(embed)
             .allowed_mentions(CreateAllowedMentions::new()),
     )
     .await?;

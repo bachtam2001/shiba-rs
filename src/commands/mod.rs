@@ -13,7 +13,7 @@ pub mod filter;
 mod forward;
 mod grab;
 pub mod guess;
-mod help;
+pub mod help;
 mod history;
 mod insert;
 mod join;

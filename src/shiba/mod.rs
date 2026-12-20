@@ -155,6 +155,14 @@ mod tests {
     };
     use std::collections::HashMap;
 
+    /// `>help autoleave` used to fail with "Too many arguments": the overview took none.
+    #[test]
+    fn shiba_help_takes_an_optional_command_name() {
+        let help = super::admin::help();
+        assert_eq!(help.parameters.len(), 1, "`>help <command>` has one argument");
+        assert!(!help.parameters[0].required, "`>help` alone still shows the overview");
+    }
+
     /// Every prefix name and alias reaches its own command through poise's real lookup,
     /// which stops at the first name match even when that command is slash-only. `>help`
     /// used to hit the slash-only `/help` and get no reply.

@@ -2,7 +2,7 @@ use crate::{
     models::{alias::Context, command::CommandKind, command::registry, error::CommandError},
     turto_command,
 };
-use poise::CreateReply;
+use poise::{CreateReply, serenity_prelude::CreateEmbed};
 use tracing::{Span, instrument};
 
 /// Discord's hard limit on the number of a command argument's choices, so `/help` offers at
@@ -52,15 +52,17 @@ pub async fn help(
 ) -> Result<(), CommandError> {
     tracing::info!("invoked");
 
-    let kind = CommandKind::from_name(&command).ok_or(CommandError::InvalidOperation {
+    ctx.send(CreateReply::default().embed(command_embed(ctx, &command)?))
+        .await?;
+    Ok(())
+}
+
+/// The help embed of the command named `name`, in the caller's locale. Shared by `/help`
+/// and Shiba's `>help <command>`.
+pub fn command_embed(ctx: Context<'_>, name: &str) -> Result<CreateEmbed, CommandError> {
+    let kind = CommandKind::from_name(name.trim()).ok_or(CommandError::InvalidOperation {
         cause: "lệnh không có tên đó",
     })?;
 
-    let command_help = ctx.data().help.resolve(ctx.locale(), kind);
-    let embed = command_help.create_embed();
-
-    let response = CreateReply::default().embed(embed);
-
-    ctx.send(response).await?;
-    Ok(())
+    Ok(ctx.data().help.resolve(ctx.locale(), kind).create_embed())
 }
