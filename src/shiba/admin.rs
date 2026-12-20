@@ -122,80 +122,55 @@ pub fn help_embed(prefix: &str) -> CreateEmbed {
     CreateEmbed::new()
         .colour(Colour::RED)
         .author(CreateEmbedAuthor::new("Thông tin nhanh:"))
+        .description(p("Gõ \" >help {tên lệnh} \" (vd \" >help autoleave \") hoặc /help để xem chi tiết từng lệnh nhạc."))
         .field(
-            p("Về bot"),
-            p("Tác giả: Bạch Ngọc Minh Tâm và Nguyễn Minh Trí \n Một bot đơn giản để phục vụ server cho nhóm bạn của tác giả."),
-            true,
-        )
-        .field(
-            p(">roll"),
-            p("Có 2 kiểu: \" >roll \" với mặc định là 5s và \" >roll {số giây còn lại} \" \n Thời gian roll tối thiểu là 5s và thời gian tối đa là 90s."),
+            "Về bot",
+            "Tác giả: Bạch Ngọc Minh Tâm và Nguyễn Minh Trí \n Một bot đơn giản để phục vụ server cho nhóm bạn của tác giả.",
             false,
         )
         .field(
-            p(">rollroom"),
-            p("Có 2 kiểu: \" >rollroom \" với mặc định là 5s và \" >rollroom {số giây còn lại} \" \n Thời gian roll tối thiểu là 5s và thời gian tối đa là 90s."),
+            "Nhạc",
+            p(">p {link Youtube hay tên bài} phát nhạc và xếp hàng đợi (>play) \n >pause, >resume, >stop, >s (vote skip), >skipto {số}, >back, >replay \n >seek {thời điểm}, >fw / >bw {số giây}, >volume {0-100} \n >now xem bài đang phát, >next bài kế tiếp, >history, >grab, >lyrics \n >search {tên bài} chọn 1 trong 5 kết quả \n >summon gọi vào voice, >disconnect cho rời voice"),
             false,
         )
         .field(
-            p(">listroom"),
-            p("Trả về thông tin channel hiện tại mà người chơi đang tham gia."),
+            "Hàng đợi",
+            p(">q xem hàng đợi, >insert {bài} thêm lên đầu \n >remove {số}, >undo (xoá bài cuối), >clear, >move, >swap, >shuffle, >reverse, >loop \n >rmdupes (bài trùng), >rmabsent (bài của người đã rời voice), >rmuser {@người}"),
             false,
         )
         .field(
-            p(">remainTurn"),
-            p("Có 2 kiểu: \" >remainTurn \" và \" >remainTurn {số lượt ít nhất} {số lượt nhiều nhất} \" \n Trả về số lượt chơi còn lại của trò chơi \n Giá trị trả về ít nhất 1 lượt chơi và tối đa 20 lượt chơi."),
+            "Tự động, radio, hiệu ứng",
+            p(">autoplay bật/tắt tự phát bài tiếp theo \n >autoleave bật/tắt tự rời voice (24/7) \n >radio {tên đài} nghe radio, vd \" >radio vov \" \n >filter {bassboost | nightcore | 8d | speed | pitch | ...}, >filter off, >filters xem đang bật gì"),
             false,
         )
         .field(
-            p(">choose"),
-            p("Chỉ cần gõ \" >choose {danh sách lựa chọn ngăn cách bởi dấu phẩy}\" \n Trả về sự lựa chọn ngẫu nhiên \n Có thể trả về dù chỉ với 1 hay rất nhiều lựa chọn"),
+            "Playlist đã lưu",
+            p(">pl save {tên} lưu bài đang phát và hàng đợi, >pl add {tên} thêm bài đang phát \n >pl load {tên} [@người] [shuffle], >pl list [@người], >pl show {tên} \n >pl delete {tên}, >pl rename {cũ} {mới} (>pl = >collection)"),
             false,
         )
         .field(
-            p("Nhạc"),
-            p("Gõ \" >p {đường link Youtube hay tên bài hát} \" để phát nhạc và xếp hàng đợi \n Những lệnh khác: >play, >s, >q (xem hàng đợi), >now, >loop, >summon, >disconnect, >pause, >resume, >seek, >shuffle, >repeat, >remove, >stop, >volume, >insert \n Chi tiết từng lệnh nằm ở /help"),
+            "Đoán bài hát",
+            p(">guess [số lượt] [link playlist | thể loại | chữ tìm kiếm] bắt đầu (>gts) \n >gskip vote bỏ bài, >guess stop hoặc >stopguess để dừng \n >guess genre add/remove/list quản lý thể loại của server"),
             false,
         )
         .field(
-            p(">mock"),
-            p("Có 2 kiểu: \" >mock \" và \" >mock {nội dung} \" \n \"Trả về Câu CHữ KHIÊu khícH \n Giá trị mặc định là tên người gọi lệnh."),
+            "Thống kê",
+            p(">me xem bạn hay nghe gì, >top [week | month | all] bài phát nhiều nhất, >lb bảng điểm đoán bài"),
             false,
         )
         .field(
-            p(">shout"),
-            p("Có 2 kiểu: \" >shout \" và \" >shout {nội dung} \" \n \"Dùng để chửi thằng lợn nào đó \n Giá trị mặc định là ARGHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH."),
-            false,
-        )
-        .field(p(">owo"), "owo what is this", false)
-        .field(
-            p(">etou"),
-            p("Có 2 kiểu: \" >etou \" và \" >etou {nội dung} \" \n :point_right::point_left:"),
+            "Random",
+            p(">roll / >rollroom [số giây 5-90] roll người trong voice, mặc định 5s \n >listroom xem channel đang chơi \n >remainTurn [ít nhất] [nhiều nhất] số lượt chơi còn lại, 1-20 \n >choose {lựa chọn, ngăn cách bởi dấu phẩy} chọn ngẫu nhiên"),
             false,
         )
         .field(
-            p(">penis"),
-            p("Có 2 kiểu: \" >penis \" và \" >penis {người được tag} \" \n How long is yours? <:cuoi_deu:772700153806716928>"),
+            "Chọc ghẹo",
+            p(">mock [nội dung], >shout [nội dung], >etou [nội dung], >owo \n >penis [@người] <:cuoi_deu:772700153806716928>, >simprate [@người] <:meow_woah:759037054968397904> \n >nhagiatran (>nvat) [nội dung], >hasagi, >fine, >thankyou, >tth, >buon, >thuoc, >gud \n >bonk, >luv, >hug [@người], >kkk, >shiba, >corgi, >meme, >mademeuwu"),
             false,
         )
         .field(
-            p(">simprate"),
-            p("Có 2 kiểu: \" >simprate \" và \" >simprate {người được tag} \" \n Bạn yêu người yêu bạn thế nào <:meow_woah:759037054968397904>"),
-            false,
-        )
-        .field(
-            p(">createvote"),
-            p("Có 2 kiểu: \" >createvote \" sẽ add emoji ở tin nhắn gần đó nhất và \" >createvote {message id} \""),
-            false,
-        )
-        .field(
-            p(">nhagiatran"),
-            p("Có 2 kiểu: \" >nhagiatra \" và \" >nvat {nội dung} \" \n hãy đoán xem đệ nhất giả trân, tiên tri zũ chụ nói gì về điều mà bạn muốn biết :pusheen_popcorn:"),
-            false,
-        )
-        .field(
-            p(">confession"),
-            p("Có 2 kiểu: \" >cofession\" và \">cfs\" \n Muốn bày tỏ lời yêu thương ư? hãy dùng lệnh này \n Lưu ý: Bạn chỉ có thể gửi riêng lệnh này cho bot \n Bước 1: hãy chọn server mà bạn muốn gửi cfs \n Bước 2: Hãy nhập nội dung của cfs mà bạn định gửi \n Bước 3: kiểm tra channel confession thôi \n bạn cũng có thể xóa và sửa confession bằng cách xóa và sửa nội dung của bạn đã gửi cho bot"),
+            "Khác",
+            p(">createvote [message id] thêm emoji vote vào tin nhắn \n >delete [số tin, mặc định 5] (>rmmsg) xoá tin nhắn, chỉ ở channel cho phép \n >confession (>cfs): nhắn riêng cho bot, chọn server rồi gửi nội dung, cfs sẽ lên channel confession. Sửa hay xoá tin đã gửi cho bot thì cfs cũng sửa hay xoá theo"),
             false,
         )
 }
@@ -448,17 +423,48 @@ mod tests {
             assert!(field["value"].as_str().unwrap().chars().count() <= 1024);
         }
 
-        let music = fields
-            .iter()
-            .find(|field| field["name"] == "Nhạc")
-            .expect("the music entry is there");
-        assert!(music["value"].as_str().unwrap().contains("/help"));
-        assert!(fields.iter().any(|field| field["name"] == "!confession"));
+        let description = body["description"].as_str().unwrap();
+        assert!(description.contains("/help") && description.contains("!help"));
+        let total = description.chars().count()
+            + fields
+                .iter()
+                .map(|f| {
+                    f["name"].as_str().unwrap().chars().count()
+                        + f["value"].as_str().unwrap().chars().count()
+                })
+                .sum::<usize>();
+        assert!(total <= 6000, "{total} characters, Discord takes 6000");
         let text = body.to_string();
         assert!(!text.contains(">roll"), "a hardcoded `>` is left");
         assert!(
             text.contains("<:cuoi_deu:772700153806716928>"),
             "an emoji lost its `>`"
         );
+    }
+
+    /// The overview names every prefix command, by its name or one of its aliases, so it
+    /// cannot fall behind the bot again.
+    #[test]
+    fn the_help_embed_names_every_prefix_command() {
+        let text = serde_json::to_value(help_embed(">")).unwrap().to_string().to_lowercase();
+        let named: std::collections::HashSet<&str> = text
+            .split('>')
+            .skip(1)
+            .map(|rest| rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap())
+            .collect();
+
+        let commands = crate::bot::all_commands(&Default::default(), &Default::default());
+        let missing: Vec<_> = commands
+            .iter()
+            .filter(|c| c.prefix_action.is_some() || !c.subcommands.is_empty())
+            .filter(|c| c.slash_action.is_none() || c.prefix_action.is_some())
+            .filter(|c| {
+                !std::iter::once(&c.name)
+                    .chain(&c.aliases)
+                    .any(|n| named.contains(n.to_lowercase().as_str()))
+            })
+            .map(|c| c.name.clone())
+            .collect();
+        assert!(missing.is_empty(), "not in the `>help` overview: {missing:?}");
     }
 }
