@@ -19,8 +19,8 @@ const SEARCH_BASE: &str = "https://de1.api.radio-browser.info/json/stations/byna
 /// radio-browser asks for a real user agent, so a bare reqwest client is refused.
 const USER_AGENT: &str = "shiba-rs";
 
-/// How many stations one name is answered with.
-const LIMIT: &str = "5";
+/// How many stations one name is answered with, at most: the picker pages through them.
+const LIMIT: &str = "100";
 
 /// Ceiling on a whole station lookup. The answer is small, so ten seconds is plenty.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -34,7 +34,7 @@ pub struct Station {
     pub url: String,
 }
 
-/// The station search for `name`, five stations, the broken ones out and the most clicked
+/// The station search for `name`, [`LIMIT`] stations, the broken ones out and the most clicked
 /// first. The name goes into the path, so a name typed with spaces is escaped.
 fn search_url(name: &str) -> String {
     let mut url = Url::parse(SEARCH_BASE).expect("the radio-browser search is a valid URL");
@@ -144,14 +144,14 @@ mod tests {
         assert_eq!(stations[0].url, "https://example.com/x.m3u8");
     }
 
-    /// The search is asked of radio-browser by name, five stations, the broken ones out,
+    /// The search is asked of radio-browser by name, a hundred stations, the broken ones out,
     /// the most clicked first.
     #[test]
     fn the_search_url_is_the_one_radio_browser_asks_for() {
         assert_eq!(
             search_url("vov"),
             "https://de1.api.radio-browser.info/json/stations/byname/vov\
-             ?limit=5&hidebroken=true&order=clickcount&reverse=true"
+             ?limit=100&hidebroken=true&order=clickcount&reverse=true"
         );
     }
 
@@ -166,7 +166,7 @@ mod tests {
         );
         assert!(url.contains("vov%20giao%20thong"), "{url}");
         assert!(
-            url.ends_with("?limit=5&hidebroken=true&order=clickcount&reverse=true"),
+            url.ends_with("?limit=100&hidebroken=true&order=clickcount&reverse=true"),
             "{url}"
         );
     }

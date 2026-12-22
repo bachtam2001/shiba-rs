@@ -1,11 +1,11 @@
 // poise's `#[rest]` parser expands to code rustc calls unreachable, outside the fn.
 #![allow(unreachable_code)]
-//! `/radio <name>`: a live station from radio-browser.info, queued as a live stream.
+//! `/radio <name>`: a live station from radio-browser.info, played as a live stream.
 //!
 //! The stations of that name are listed with a button each, the way `/search` does, and the
-//! one pressed is played ([`crate::commands::play::start_or_queue_track`]): at once when
-//! nothing is playing, at the end of the queue otherwise. That path sends a live source to ffmpeg, names it
-//! `🔴 LIVE`, and says so when ffmpeg is missing. Any `.m3u8` link also works with plain
+//! one pressed is played ([`crate::commands::play::switch_to`]): at once, in place of
+//! whatever is playing. That path sends a live source to ffmpeg, names it `🔴 LIVE`, and
+//! says so when ffmpeg is missing. Any `.m3u8` link also works with plain
 //! `/play`, so this command is only the name lookup.
 
 use crate::{
@@ -33,7 +33,7 @@ const SUGGESTIONS: &str = "\
 /// `/radio` with no name: what it takes, and what to try. The prefix is the server's own.
 fn usage_with(prefix: &str) -> String {
     format!(
-        "Đài nào? Gõ `{prefix}radio <tên đài>` rồi bấm số để chọn, chẳng hạn `{prefix}radio vov3`. Mấy tên nghe được:\n\n{SUGGESTIONS}\n\nCòn khoảng 70.000 đài khác trên radio-browser, cứ gõ tên mà tìm."
+        "Đài nào? Gõ `{prefix}radio <tên đài>` rồi bấm số để chọn, chẳng hạn `{prefix}radio vov3`. Mỗi trang 5 đài, bấm ◀ ▶ để xem thêm. Chọn đài là chuyển sang nghe ngay, khỏi cần `{prefix}skip`. Mấy tên nghe được:\n\n{SUGGESTIONS}\n\nCòn khoảng 70.000 đài khác trên radio-browser, cứ gõ tên mà tìm."
     )
 }
 
@@ -79,12 +79,12 @@ pub async fn radio(
         },
     };
 
-    // A station plays at once when nothing is playing, like `/play`, and goes to the end
-    // of the queue otherwise; the play path routes a live source to ffmpeg.
+    // A station never ends on its own, so picking one switches to it instead of queueing it
+    // behind another that would have to be skipped.
     match crate::commands::play::voice_call(ctx).await? {
         Some(call) => {
             let track = YouTubeDl::live(&station.title, &station.url);
-            crate::commands::play::start_or_queue_track(ctx, call, track).await
+            crate::commands::play::switch_to(ctx, call, track).await
         }
         None => Ok(()),
     }

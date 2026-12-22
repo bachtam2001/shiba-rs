@@ -17,14 +17,14 @@ use crate::{
 use poise::{CreateReply, ReplyHandle};
 use serde_json::Value;
 use serenity::{
-    all::{CreateAllowedMentions, CreateButton, CreateEmbed},
+    all::{CreateAllowedMentions, CreateButton, CreateEmbed, CreateEmbedFooter},
     builder::{CreateActionRow, CreateInteractionResponse},
     collector::ComponentInteractionCollector,
 };
 use std::time::Duration;
 use tracing::{Span, instrument};
 
-/// How many results are listed, and how many buttons go with them.
+/// How many results are listed on a page, and how many buttons go with them.
 const RESULTS: u32 = 5;
 
 /// How long the buttons stay before they are switched off.
@@ -145,9 +145,7 @@ fn result_of(entry: &Value) -> Option<SearchResult> {
 /// What the search answers with: what was looked for and every result, numbered the way the
 /// buttons are. Cut to what a message may carry, since the caller's text is in it.
 fn listing(text: &str, found: &[SearchResult]) -> String {
-    let mut lines = vec![format!(
-        "Kết quả cho “{text}” — bấm số để xếp vào hàng đợi:"
-    )];
+    let mut lines = vec![format!("Kết quả cho “{text}” — bấm số để nghe:")];
 
     for (index, result) in found.iter().enumerate() {
         match &result.owner {
@@ -174,6 +172,68 @@ fn pick_buttons(custom_id: &str, count: usize, disabled: bool) -> Vec<CreateButt
 /// The buttons as one row.
 fn pick_row(custom_id: &str, count: usize, disabled: bool) -> CreateActionRow {
     CreateActionRow::Buttons(pick_buttons(custom_id, count, disabled))
+}
+
+/// How many pages `found` takes.
+fn page_count(found: &[SearchResult]) -> usize {
+    found.len().div_ceil(RESULTS as usize)
+}
+
+/// The results on `page`, which counts from 0.
+fn page_of(found: &[SearchResult], page: usize) -> &[SearchResult] {
+    found.chunks(RESULTS as usize).nth(page).unwrap_or_default()
+}
+
+/// The ◀ ▶ row, each one off at its own end of the list.
+fn page_buttons(custom_id: &str, page: usize, pages: usize, disabled: bool) -> Vec<CreateButton> {
+    vec![
+        CreateButton::new(format!("{custom_id}-prev"))
+            .label("◀")
+            .disabled(disabled || page == 0),
+        CreateButton::new(format!("{custom_id}-next"))
+            .label("▶")
+            .disabled(disabled || page + 1 >= pages),
+    ]
+}
+
+/// The page a pressed ◀ or ▶ leads to, or `None` for any other press.
+fn turned_page(custom_id: &str, pressed: &str, page: usize, pages: usize) -> Option<usize> {
+    match pressed.strip_prefix(custom_id)? {
+        "-prev" => page.checked_sub(1),
+        "-next" => Some(page + 1).filter(|next| *next < pages),
+        _ => None,
+    }
+}
+
+/// The whole message for `page`. An edit replaces the embed too, so every edit sends it.
+fn page_reply(
+    text: &str,
+    found: &[SearchResult],
+    page: usize,
+    custom_id: &str,
+    disabled: bool,
+) -> CreateReply {
+    let shown = page_of(found, page);
+    let pages = page_count(found);
+    let mut embed = CreateEmbed::new().description(listing(text, shown));
+    let mut rows = vec![pick_row(custom_id, shown.len(), disabled)];
+
+    if pages > 1 {
+        embed = embed.footer(CreateEmbedFooter::new(format!(
+            "Trang {}/{pages} · hiện {} kết quả · bấm ◀ ▶ để xem thêm, hoặc gõ tên cụ thể hơn",
+            page + 1,
+            found.len()
+        )));
+        rows.push(CreateActionRow::Buttons(page_buttons(
+            custom_id, page, pages, disabled,
+        )));
+    }
+
+    CreateReply::default()
+        .embed(embed)
+        .components(rows)
+        // The search text is the caller's own, so nobody is pinged.
+        .allowed_mentions(CreateAllowedMentions::new())
 }
 
 /// Which result a pressed button stands for, or `None` for any press that is not one of
@@ -243,7 +303,7 @@ pub async fn search(
     }
 }
 
-/// List `found` with a button each, and return the one the caller presses. `None` once the
+/// List `found` a page at a time with a button each, and return the one the caller presses. `None` once the
 /// time is up, which is already said. Shared by `/search` and `/radio`.
 pub(super) async fn choose<'a>(
     ctx: Context<'_>,
@@ -253,16 +313,10 @@ pub(super) async fn choose<'a>(
     let custom_id = ctx.id().to_string();
 
     let message = ctx
-        .send(
-            CreateReply::default()
-                .embed(CreateEmbed::new().description(listing(text, found)))
-                .components(vec![pick_row(&custom_id, found.len(), false)])
-                // The search text is the caller's own, so nobody is pinged.
-                .allowed_mentions(CreateAllowedMentions::new()),
-        )
+        .send(page_reply(text, found, 0, &custom_id, false))
         .await?;
 
-    pick(ctx, message, &custom_id, found).await
+    pick(ctx, message, &custom_id, text, found).await
 }
 
 /// Wait for the caller to press one of the buttons, and return what they pressed.
@@ -273,13 +327,16 @@ async fn pick<'a>(
     ctx: Context<'_>,
     message: ReplyHandle<'_>,
     custom_id: &str,
+    text: &str,
     found: &'a [SearchResult],
 ) -> Result<Option<&'a SearchResult>, CommandError> {
     let caller = ctx.author().id;
-    let until = tokio::time::Instant::now() + PICK_TIMEOUT;
+    let mut until = tokio::time::Instant::now() + PICK_TIMEOUT;
+    let mut page = 0;
 
     loop {
-        // One collector per press, so the 60 s is always measured from the search.
+        // One collector per press, so the 60 s is always measured from the search or
+        // the last page turned.
         let left = until.saturating_duration_since(tokio::time::Instant::now());
         if left.is_zero() {
             break;
@@ -303,7 +360,21 @@ async fn pick<'a>(
             continue;
         }
 
-        let Some(index) = picked_index(custom_id, &press.data.custom_id, found.len()) else {
+        if let Some(turned) = turned_page(custom_id, &press.data.custom_id, page, page_count(found))
+        {
+            page = turned;
+            until = tokio::time::Instant::now() + PICK_TIMEOUT;
+            press
+                .create_response(ctx, CreateInteractionResponse::Acknowledge)
+                .await?;
+            message
+                .edit(ctx, page_reply(text, found, page, custom_id, false))
+                .await?;
+            continue;
+        }
+
+        let shown = page_of(found, page);
+        let Some(index) = picked_index(custom_id, &press.data.custom_id, shown.len()) else {
             press
                 .create_response(ctx, CreateInteractionResponse::Acknowledge)
                 .await?;
@@ -312,23 +383,17 @@ async fn pick<'a>(
 
         // The buttons go off before the queueing, which answers on its own.
         message
-            .edit(
-                ctx,
-                CreateReply::default().components(vec![pick_row(custom_id, found.len(), true)]),
-            )
+            .edit(ctx, page_reply(text, found, page, custom_id, true))
             .await?;
         press
             .create_response(ctx, CreateInteractionResponse::Acknowledge)
             .await?;
 
-        return Ok(Some(&found[index - 1]));
+        return Ok(Some(&shown[index - 1]));
     }
 
     message
-        .edit(
-            ctx,
-            CreateReply::default().components(vec![pick_row(custom_id, found.len(), true)]),
-        )
+        .edit(ctx, page_reply(text, found, page, custom_id, true))
         .await?;
 
     shiba::say(ctx, TIME_UP).await?;
@@ -498,7 +563,7 @@ mod tests {
 
         assert_eq!(
             lines,
-            "Kết quả cho “đừng vau” — bấm số để xếp vào hàng đợi:\n\
+            "Kết quả cho “đừng vau” — bấm số để nghe:\n\
              1. Một bài — A\n\
              2. Bài hai"
         );
@@ -544,5 +609,41 @@ mod tests {
         assert_eq!(picked_index("abc", "abc-0", 5), None);
         assert_eq!(picked_index("abc", "abc-6", 5), None);
         assert_eq!(picked_index("abc", "other-3", 5), None);
+    }
+
+    /// Twelve results are three pages, the last one short, and ◀ ▶ stop at the ends.
+    #[test]
+    fn a_long_list_is_paged() {
+        let found: Vec<SearchResult> = (1..=12)
+            .map(|number| SearchResult {
+                title: format!("Đài {number}"),
+                url: format!("u{number}"),
+                owner: None,
+            })
+            .collect();
+
+        assert_eq!(page_count(&found), 3);
+        assert_eq!(page_of(&found, 1)[0].url, "u6");
+        assert_eq!(page_of(&found, 2).len(), 2);
+
+        assert_eq!(turned_page("abc", "abc-next", 0, 3), Some(1));
+        assert_eq!(turned_page("abc", "abc-next", 2, 3), None);
+        assert_eq!(turned_page("abc", "abc-prev", 1, 3), Some(0));
+        assert_eq!(turned_page("abc", "abc-prev", 0, 3), None);
+        assert_eq!(turned_page("abc", "abc-3", 1, 3), None);
+
+        let first = page_reply("vov", &found, 0, "abc", false);
+        assert_eq!(first.components.map(|rows| rows.len()), Some(2));
+        let footer = serde_json::to_value(&first.embeds[0]).expect("an embed is JSON");
+        assert!(
+            footer["footer"]["text"]
+                .as_str()
+                .is_some_and(|note| note.starts_with("Trang 1/3 · hiện 12 kết quả")),
+            "the note says where the caller is: {footer}"
+        );
+
+        // One page needs no ◀ ▶ and no note.
+        let single = page_reply("vov", &found[..5], 0, "abc", false);
+        assert_eq!(single.components.map(|rows| rows.len()), Some(1));
     }
 }

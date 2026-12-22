@@ -5,7 +5,7 @@ use crate::{
     message::TurtoMessageKind::{
         DifferentVoiceChannel, InvalidUrl, NoFfmpeg, UserNotInVoiceChannel,
     },
-    models::{alias::Context, error::CommandError, playing::PlayState},
+    models::{alias::Context, error::CommandError, guild::data::push_history, playing::PlayState},
     player::{self, PlayContext},
     turto_command,
     utils::{
@@ -165,15 +165,30 @@ pub(crate) async fn start_or_queue(
     play_now(ctx, call, YouTubeDl::new(url)).await
 }
 
-/// [`start_or_queue`] for a track that is already built, so nothing is looked up: a
-/// `/radio` station.
-pub(crate) async fn start_or_queue_track(
+/// Play `track` right away in place of whatever is playing: a `/radio` station. The queue
+/// is left as it was, and what was interrupted is what `/back` returns to.
+pub(crate) async fn switch_to(
     ctx: Context<'_>,
     call: std::sync::Arc<tokio::sync::Mutex<songbird::Call>>,
     track: YouTubeDl,
 ) -> Result<(), CommandError> {
-    if is_playing(ctx).await? {
+    let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
+    let data = ctx.data();
+
+    // The clip of a guessing round is not a song to switch away from.
+    if data.games.read().await.contains_key(&guild_id) {
         return enqueue_track(ctx, track, QueueType::Back).await;
+    }
+
+    let interrupted = data
+        .playing
+        .read()
+        .await
+        .get(&guild_id)
+        .map(|playing| playing.ytdlfile.clone());
+    if let Some(interrupted) = interrupted {
+        let mut guild_data = data.guilds.entry(guild_id).or_default();
+        push_history(&mut guild_data.history, interrupted);
     }
 
     play_now(ctx, call, track).await

@@ -239,7 +239,7 @@ gõ như vậy (ví dụ `>fw`, `>undo`).
 | `/lyrics [tên bài]` | | Lời bài đang phát, hoặc của một bài bạn nêu tên |
 | `/collection save\|load\|list\|show\|add\|delete\|rename` | `pl` | Playlist riêng của bạn: lưu bài đang phát và hàng đợi, nạp lại sau (`load <tên> [@chủ]` nạp được của người khác) |
 | `/search <tên> [playlist]` | | Tìm 5 kết quả rồi bấm số để xếp kết quả đó vào hàng đợi; chữ `playlist` cuối cùng thì tìm playlist |
-| `/radio <tên đài>` | | Tìm đài trực tiếp theo tên trên radio-browser rồi bấm số để chọn (`>radio vov`), chỉ có một đài khớp thì phát luôn; không nhập tên thì liệt kê các đài gợi ý theo thể loại; cần `ffmpeg` như mọi nguồn phát trực tiếp |
+| `/radio <tên đài>` | | Tìm đài trực tiếp theo tên trên radio-browser rồi bấm số để chọn (`>radio vov`), mỗi trang 5 đài, bấm ◀ ▶ để xem thêm; chọn đài là chuyển sang nghe ngay, hàng đợi giữ nguyên; chỉ có một đài khớp thì phát luôn; không nhập tên thì liệt kê các đài gợi ý theo thể loại; cần `ffmpeg` như mọi nguồn phát trực tiếp |
 | `/profile [@người]` | `me` | Mấy bài một người đã kêu, thời gian nghe được, top 5 bài và điểm đoán bài của họ |
 | `/topsongs [week\|month\|all]` | `top` | Mấy bài server nghe nhiều nhất, trong tuần (7 ngày), tháng (30 ngày) hay tất cả |
 | `/leaderboard` | `lb` | Bảng 10 người có điểm đoán bài cao nhất của server |
