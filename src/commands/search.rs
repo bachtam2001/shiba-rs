@@ -47,7 +47,7 @@ enum SearchKind {
 
 /// One line of the list: what the result is called, who owns it, and where it plays from.
 #[derive(Debug)]
-struct SearchResult {
+pub(super) struct SearchResult {
     /// The title the search answered with, or the link when there is none.
     pub title: String,
     /// The video or playlist link, which is what gets queued.
@@ -228,32 +228,53 @@ pub async fn search(
         return shiba::say(ctx, NOTHING_FOUND).await;
     }
 
+    let Some(chosen) = choose(ctx, &text, &found).await? else {
+        return Ok(());
+    };
+
+    // A song plays at once when nothing is playing, like `/play`; a playlist is queued
+    // whole, which only the queueing path does.
+    match kind {
+        SearchKind::Song => match crate::commands::play::voice_call(ctx).await? {
+            Some(call) => crate::commands::play::start_or_queue(ctx, call, &chosen.url).await,
+            None => Ok(()),
+        },
+        SearchKind::Playlist => enqueue(ctx, chosen.url.clone(), QueueType::Back).await,
+    }
+}
+
+/// List `found` with a button each, and return the one the caller presses. `None` once the
+/// time is up, which is already said. Shared by `/search` and `/radio`.
+pub(super) async fn choose<'a>(
+    ctx: Context<'_>,
+    text: &str,
+    found: &'a [SearchResult],
+) -> Result<Option<&'a SearchResult>, CommandError> {
     let custom_id = ctx.id().to_string();
 
     let message = ctx
         .send(
             CreateReply::default()
-                .embed(CreateEmbed::new().description(listing(&text, &found)))
+                .embed(CreateEmbed::new().description(listing(text, found)))
                 .components(vec![pick_row(&custom_id, found.len(), false)])
                 // The search text is the caller's own, so nobody is pinged.
                 .allowed_mentions(CreateAllowedMentions::new()),
         )
         .await?;
 
-    pick(ctx, message, &custom_id, &found, kind).await
+    pick(ctx, message, &custom_id, found).await
 }
 
-/// Wait for the caller to press one of the buttons, and queue what they pressed.
+/// Wait for the caller to press one of the buttons, and return what they pressed.
 ///
 /// Only the caller's press counts: anyone else's is acknowledged and let go, so their button
 /// does not sit there failing. When the time is up every button is switched off.
-async fn pick(
+async fn pick<'a>(
     ctx: Context<'_>,
     message: ReplyHandle<'_>,
     custom_id: &str,
-    found: &[SearchResult],
-    kind: SearchKind,
-) -> Result<(), CommandError> {
+    found: &'a [SearchResult],
+) -> Result<Option<&'a SearchResult>, CommandError> {
     let caller = ctx.author().id;
     let until = tokio::time::Instant::now() + PICK_TIMEOUT;
 
@@ -289,8 +310,6 @@ async fn pick(
             continue;
         };
 
-        let chosen = found[index - 1].url.clone();
-
         // The buttons go off before the queueing, which answers on its own.
         message
             .edit(
@@ -302,15 +321,7 @@ async fn pick(
             .create_response(ctx, CreateInteractionResponse::Acknowledge)
             .await?;
 
-        // A song plays at once when nothing is playing, like `/play`; a playlist is queued
-        // whole, which only the queueing path does.
-        return match kind {
-            SearchKind::Song => match crate::commands::play::voice_call(ctx).await? {
-                Some(call) => crate::commands::play::start_or_queue(ctx, call, &chosen).await,
-                None => Ok(()),
-            },
-            _ => enqueue(ctx, chosen, QueueType::Back).await,
-        };
+        return Ok(Some(&found[index - 1]));
     }
 
     message
@@ -320,7 +331,8 @@ async fn pick(
         )
         .await?;
 
-    shiba::say(ctx, TIME_UP).await
+    shiba::say(ctx, TIME_UP).await?;
+    Ok(None)
 }
 
 /// `/search` as it is registered. It is not in the `#[turto_command]` registry, so its

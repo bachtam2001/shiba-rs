@@ -2,29 +2,31 @@
 #![allow(unreachable_code)]
 //! `/radio <name>`: a live station from radio-browser.info, queued as a live stream.
 //!
-//! The station is looked up by name and played like `/play` does
-//! ([`crate::commands::play::start_or_queue`]): at once when nothing is playing, at the
-//! end of the queue otherwise. That path sends a live source to ffmpeg, names it
+//! The stations of that name are listed with a button each, the way `/search` does, and the
+//! one pressed is played ([`crate::commands::play::start_or_queue_track`]): at once when
+//! nothing is playing, at the end of the queue otherwise. That path sends a live source to ffmpeg, names it
 //! `🔴 LIVE`, and says so when ffmpeg is missing. Any `.m3u8` link also works with plain
 //! `/play`, so this command is only the name lookup.
 
 use crate::{
+    commands::search::{SearchResult, choose},
     models::{alias::Command, alias::Context, error::CommandError},
     shiba,
     utils::radio,
+    ytdl::YouTubeDl,
 };
 
 /// `/radio` with no name: what it takes. The prefix is the server's own.
 fn usage_with(prefix: &str) -> String {
     format!(
-        "Đài nào? `{prefix}radio vov` mở VOV1, `{prefix}radio vov3` mở VOV3, `{prefix}radio <tên đài>` tìm trên radio-browser"
+        "Đài nào? `{prefix}radio <tên đài>` tìm trên radio-browser rồi bấm số để chọn, chẳng hạn `{prefix}radio vov` hay `{prefix}radio vov3`"
     )
 }
 
 /// No station of that name is still running.
 const NO_STATION: &str = "Không tìm thấy đài nào còn chạy được <:pepe_suicide:758735705882361887>";
 
-/// Play the first station radio-browser lists for `name`.
+/// List the stations radio-browser has for `name` and play the one the caller presses.
 #[poise::command(slash_command, prefix_command, guild_only)]
 pub async fn radio(
     ctx: Context<'_>,
@@ -43,14 +45,33 @@ pub async fn radio(
     // The station list comes over the network, so the reply is deferred first.
     ctx.defer().await?;
 
-    let Some(station) = radio::search(name).await?.into_iter().next() else {
-        return shiba::say(ctx, NO_STATION).await;
+    let found: Vec<SearchResult> = radio::search(name)
+        .await?
+        .into_iter()
+        .map(|station| SearchResult {
+            title: station.name,
+            url: station.url,
+            owner: None,
+        })
+        .collect();
+
+    // One match leaves nothing to choose, so it plays without asking.
+    let station = match found.as_slice() {
+        [] => return shiba::say(ctx, NO_STATION).await,
+        [only] => only,
+        _ => match choose(ctx, name, &found).await? {
+            Some(chosen) => chosen,
+            None => return Ok(()),
+        },
     };
 
     // A station plays at once when nothing is playing, like `/play`, and goes to the end
     // of the queue otherwise; the play path routes a live source to ffmpeg.
     match crate::commands::play::voice_call(ctx).await? {
-        Some(call) => crate::commands::play::start_or_queue(ctx, call, &station.url).await,
+        Some(call) => {
+            let track = YouTubeDl::live(&station.title, &station.url);
+            crate::commands::play::start_or_queue_track(ctx, call, track).await
+        }
         None => Ok(()),
     }
 }

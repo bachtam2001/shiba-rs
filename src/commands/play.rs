@@ -12,7 +12,7 @@ use crate::{
         create_playing_embed,
         guild::{GuildUtil, VoiceChannelState},
         join_voice_channel,
-        queue::{QueueType, enqueue},
+        queue::{QueueType, enqueue, enqueue_track},
         turto_say,
     },
     ytdl::{YouTubeDl, YouTubeDlError, live, query::resolve},
@@ -144,14 +144,12 @@ pub(crate) async fn voice_call(
 }
 
 /// Play `query` at once when nothing is playing, else add it to the end of the queue,
-/// as `/play <song>` does. Shared by `/play`, `/radio` and the `/search` pick.
+/// as `/play <song>` does. Shared by `/play` and the `/search` pick.
 pub(crate) async fn start_or_queue(
     ctx: Context<'_>,
     call: std::sync::Arc<tokio::sync::Mutex<songbird::Call>>,
     query: &str,
 ) -> Result<(), CommandError> {
-    let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
-    let data = ctx.data();
     // A song name is searched for, so the reply is deferred before the lookup.
     ctx.defer().await?;
 
@@ -160,31 +158,59 @@ pub(crate) async fn start_or_queue(
         return Ok(());
     };
 
-    // With a song playing (or paused), the new one joins the end of the queue
-    // instead of interrupting it. Clone the handle out: `playing` is one map shared
+    if is_playing(ctx).await? {
+        return enqueue(ctx, url, QueueType::Back).await;
+    }
+
+    play_now(ctx, call, YouTubeDl::new(url)).await
+}
+
+/// [`start_or_queue`] for a track that is already built, so nothing is looked up: a
+/// `/radio` station.
+pub(crate) async fn start_or_queue_track(
+    ctx: Context<'_>,
+    call: std::sync::Arc<tokio::sync::Mutex<songbird::Call>>,
+    track: YouTubeDl,
+) -> Result<(), CommandError> {
+    if is_playing(ctx).await? {
+        return enqueue_track(ctx, track, QueueType::Back).await;
+    }
+
+    play_now(ctx, call, track).await
+}
+
+/// Is a song playing (or paused) here? A new one then joins the end of the queue instead
+/// of interrupting it.
+async fn is_playing(ctx: Context<'_>) -> Result<bool, CommandError> {
+    let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
+
+    // Clone the handle out: `playing` is one map shared
     // by every guild, and the read lock must not be held across the `get_info`
     // round-trip.
-    let track = data
+    let track = ctx
+        .data()
         .playing
         .read()
         .await
         .get(&guild_id)
         .map(|playing| playing.track_handle.clone());
 
-    let is_playing = match track {
+    Ok(match track {
         Some(handle) => matches!(
             handle.get_info().await.map(|info| info.playing),
             Ok(PlayMode::Play | PlayMode::Pause)
         ),
         None => false,
-    };
+    })
+}
 
-    if is_playing {
-        enqueue(ctx, url, QueueType::Back).await?;
-        return Ok(());
-    }
-
-    let ytdlfile = YouTubeDl::new(url).requested_by(ctx.author().id);
+/// Start `track` right away, asked for by the caller.
+async fn play_now(
+    ctx: Context<'_>,
+    call: std::sync::Arc<tokio::sync::Mutex<songbird::Call>>,
+    track: YouTubeDl,
+) -> Result<(), CommandError> {
+    let ytdlfile = track.requested_by(ctx.author().id);
 
     // A live source is decoded by ffmpeg, and the only useful reply about that is
     // before anything starts: check it against the metadata the extract already has.

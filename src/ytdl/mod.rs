@@ -157,6 +157,17 @@ impl YouTubeDl {
         }
     }
 
+    /// A stream already known to be live, so it is never extracted: yt-dlp reports an
+    /// endless MP3/AAC station as an ordinary file.
+    pub fn live(name: &str, url: &str) -> Self {
+        let metadata = serde_json::from_value(serde_json::json!({
+            "title": name, "url": url, "webpage_url": url, "is_live": true,
+        }))
+        .expect("every other metadata field is optional");
+
+        Self::new_with(url, metadata)
+    }
+
     /// Record who asked for this track, so they can skip it without a vote.
     pub fn requested_by(mut self, user: UserId) -> Self {
         self.requester = Some(user);

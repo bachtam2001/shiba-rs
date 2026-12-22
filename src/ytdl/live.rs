@@ -19,9 +19,11 @@ use std::{
     io::{Read, Seek, SeekFrom},
     process::{Child, Command, Stdio},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, TryRecvError, sync_channel},
     },
+    time::{Duration, Instant},
 };
 use symphonia::core::io::MediaSource;
 
@@ -36,6 +38,14 @@ const MAGIC: &[u8; 8] = b"SbirdRaw";
 
 /// How much of ffmpeg's stdout is read at a time.
 const READ_CHUNK: usize = 64 * 1024;
+
+/// 0.1 s of ffmpeg's output, and how many of those are read ahead of playback: 5 s, enough
+/// to ride out a dropped connection or a slow HLS segment.
+const BUFFER_CHUNK: usize = 19_200;
+const BUFFER_CHUNKS: usize = 50;
+
+/// One voice frame: a read that waits longer than this is heard as a gap.
+const FRAME: Duration = Duration::from_millis(20);
 
 /// The yt-dlp format a live stream is extracted with.
 ///
@@ -253,7 +263,7 @@ fn start_ffmpeg(args: Vec<String>) -> Result<Input, LiveError> {
 
     Ok(Input::Live(
         LiveInput::Raw(AudioStream {
-            input: Box::new(PcmSource::new(child)),
+            input: Box::new(PcmSource::new(child).read_ahead()),
         }),
         None,
     ))
@@ -386,6 +396,13 @@ impl PcmSource {
         }
     }
 
+    /// Read ffmpeg on its own thread, [`BUFFER_CHUNKS`] ahead of playback.
+    fn read_ahead(mut self) -> Self {
+        let pipe = std::mem::replace(&mut self.reader, Box::new(std::io::empty()));
+        self.reader = Box::new(ReadAhead::new(pipe));
+        self
+    }
+
     /// The flag cleared when the process dies, to hand to whatever feeds its stdin.
     pub(super) fn alive(&self) -> Arc<AtomicBool> {
         self.alive.clone()
@@ -480,6 +497,78 @@ impl Drop for PcmSource {
         if let Some(child) = self.child.as_mut() {
             reap(child);
         }
+    }
+}
+
+/// A reader drained by its own thread into a bounded buffer, so a stall in the source is not
+/// a stall in playback. The thread ends with the source, or once this is dropped.
+struct ReadAhead {
+    /// Behind a mutex only because a [`MediaSource`] has to be `Sync`.
+    chunks: Mutex<Receiver<std::io::Result<Vec<u8>>>>,
+    current: std::io::Cursor<Vec<u8>>,
+    /// Whether anything has played yet: the wait for the first chunk is not a gap.
+    started: bool,
+}
+
+impl ReadAhead {
+    fn new(mut source: Box<dyn Read + Send + Sync>) -> Self {
+        let (sender, chunks) = sync_channel(BUFFER_CHUNKS);
+
+        std::thread::spawn(move || {
+            loop {
+                let mut chunk = Vec::with_capacity(BUFFER_CHUNK);
+                let read = source
+                    .by_ref()
+                    .take(BUFFER_CHUNK as u64)
+                    .read_to_end(&mut chunk);
+                let ended = !matches!(read, Ok(count) if count > 0);
+
+                if (!chunk.is_empty() && sender.send(Ok(chunk)).is_err()) || ended {
+                    if let Err(err) = read {
+                        let _ = sender.send(Err(err));
+                    }
+                    return;
+                }
+            }
+        });
+
+        Self {
+            chunks: Mutex::new(chunks),
+            current: std::io::Cursor::default(),
+            started: false,
+        }
+    }
+}
+
+impl Read for ReadAhead {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.current.read(buf)?;
+        if read > 0 || buf.is_empty() {
+            return Ok(read);
+        }
+
+        let chunks = self.chunks.get_mut().expect("nothing ever locks it");
+        let next = match chunks.try_recv() {
+            Err(TryRecvError::Empty) => {
+                let dry = Instant::now();
+                let next = chunks.recv().ok();
+                let waited = dry.elapsed();
+                if self.started && next.is_some() && waited > FRAME {
+                    tracing::warn!(
+                        gap_ms = waited.as_millis() as u64,
+                        "live audio buffer ran dry; the listener heard a gap"
+                    );
+                }
+                next
+            }
+            next => next.ok(),
+        };
+
+        // The thread is gone: the source ended.
+        let Some(chunk) = next else { return Ok(0) };
+        self.current = std::io::Cursor::new(chunk?);
+        self.started = true;
+        self.current.read(buf)
     }
 }
 
@@ -596,6 +685,15 @@ mod tests {
                 "pipe:1",
             ]
         );
+    }
+
+    /// A radio-browser station is live whatever it streams, and keeps its own name.
+    #[test]
+    fn an_mp3_station_is_live() {
+        let track = super::super::YouTubeDl::live("99.8 Radio", "https://stream.zeno.fm/x");
+
+        assert!(track.is_live());
+        assert_eq!(track.title(), Some("99.8 Radio"));
     }
 
     /// yt-dlp's headers go over as one `-headers` argument, CRLF separated.
@@ -786,6 +884,52 @@ mod tests {
             "the split frame was reassembled, got {}",
             samples[1]
         );
+    }
+
+    /// The source is read 5 s ahead of what is played and no further, and every byte comes
+    /// out in order.
+    #[test]
+    fn a_live_source_is_read_ahead_of_playback() {
+        use super::{BUFFER_CHUNK, BUFFER_CHUNKS, ReadAhead};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        struct Counted(std::io::Cursor<Vec<u8>>, Arc<AtomicUsize>);
+        impl Read for Counted {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let read = self.0.read(buf)?;
+                self.1.fetch_add(read, Ordering::SeqCst);
+                Ok(read)
+            }
+        }
+
+        let data: Vec<u8> = (0..BUFFER_CHUNK * BUFFER_CHUNKS * 2 + 7)
+            .map(|at| (at % 251) as u8)
+            .collect();
+        let taken = Arc::new(AtomicUsize::new(0));
+        let mut ahead = ReadAhead::new(Box::new(Counted(
+            std::io::Cursor::new(data.clone()),
+            taken.clone(),
+        )));
+
+        let mut played = vec![0u8; 1];
+        ahead.read_exact(&mut played).expect("the first byte plays");
+
+        let full = BUFFER_CHUNK * BUFFER_CHUNKS;
+        let until = Instant::now() + Duration::from_secs(5);
+        while taken.load(Ordering::SeqCst) < full && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+
+        let read = taken.load(Ordering::SeqCst);
+        assert!(read >= full, "only {read} bytes were read ahead");
+        assert!(read < data.len(), "the buffer is bounded");
+
+        ahead.read_to_end(&mut played).expect("the rest plays");
+        assert!(played == data, "the bytes come out as they went in");
     }
 
     /// The real stream, decoded: ten seconds of VOV3 must carry at least five seconds of

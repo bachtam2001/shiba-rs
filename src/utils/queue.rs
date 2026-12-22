@@ -7,7 +7,7 @@ use crate::{
         playlist::Playlist,
         queue_item::{QueueItem, QueueItemKind},
     },
-    ytdl::{YouTubeDlError, live, query::resolve},
+    ytdl::{YouTubeDl, YouTubeDlError, live, query::resolve},
 };
 use std::mem::replace;
 use url::Url;
@@ -45,32 +45,7 @@ pub async fn enqueue(
 
     let title = match queue_item_kind {
         QueueItemKind::Single(playlist_item) => {
-            let playlist_item = playlist_item.requested_by(ctx.author().id);
-
-            let metadata = playlist_item.fetch_metadata().await?;
-
-            // A live source is only playable through ffmpeg, so queueing one without it
-            // would fail later, with nobody left to tell.
-            if live::is_live(&metadata) && !live::ffmpeg_available() {
-                turto_say(ctx, NoFfmpeg).await?;
-                return Ok(());
-            }
-
-            let title = metadata.title.clone().unwrap_or_default();
-
-            let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
-            let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
-
-            match queue_type {
-                QueueType::Front => guild_data.playlist.push_front(playlist_item),
-                QueueType::Back => guild_data.playlist.push_back(playlist_item),
-            }
-            drop(guild_data);
-            crate::db::persist(ctx.data(), guild_id).await;
-
-            tracing::info!("enqueue single success");
-
-            title
+            return enqueue_track(ctx, playlist_item, queue_type).await;
         }
         QueueItemKind::Playlist(mut yt_playlist) => {
             let title = yt_playlist.title.take().unwrap_or_default();
@@ -100,6 +75,41 @@ pub async fn enqueue(
             title
         }
     };
+
+    turto_say(ctx, Queue { title: &title }).await?;
+    Ok(())
+}
+
+/// Queue one track that is already built, asked for by the caller.
+pub(crate) async fn enqueue_track(
+    ctx: Context<'_>,
+    track: YouTubeDl,
+    queue_type: QueueType,
+) -> Result<(), CommandError> {
+    let track = track.requested_by(ctx.author().id);
+
+    let metadata = track.fetch_metadata().await?;
+
+    // A live source is only playable through ffmpeg, so queueing one without it
+    // would fail later, with nobody left to tell.
+    if live::is_live(&metadata) && !live::ffmpeg_available() {
+        turto_say(ctx, NoFfmpeg).await?;
+        return Ok(());
+    }
+
+    let title = metadata.title.clone().unwrap_or_default();
+
+    let guild_id = ctx.guild_id().ok_or(CommandError::GuildOnly)?;
+    let mut guild_data = ctx.data().guilds.entry(guild_id).or_default();
+
+    match queue_type {
+        QueueType::Front => guild_data.playlist.push_front(track),
+        QueueType::Back => guild_data.playlist.push_back(track),
+    }
+    drop(guild_data);
+    crate::db::persist(ctx.data(), guild_id).await;
+
+    tracing::info!("enqueue single success");
 
     turto_say(ctx, Queue { title: &title }).await?;
     Ok(())

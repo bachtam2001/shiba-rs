@@ -1,11 +1,14 @@
 //! The radio lookup behind `/radio`: [radio-browser](https://radio-browser.info) lists the
 //! stations by name, and the one the bot plays is `url_resolved`, the link a check found
 //! working. The station is a live stream, so what comes back here is only a link: playing it
-//! is [`crate::utils::queue::enqueue`], which routes it through ffmpeg.
+//! is [`crate::ytdl::YouTubeDl::live`], which routes it through ffmpeg.
 //!
 //! Source needs no key, only a real user agent.
 
-use crate::utils::get_http_client;
+use crate::{
+    utils::get_http_client,
+    ytdl::query::{Query, classify},
+};
 use serde_json::Value;
 use std::time::Duration;
 use url::Url;
@@ -50,7 +53,8 @@ fn search_url(name: &str) -> String {
 }
 
 /// The stations of a radio-browser answer, in the order it ranked them. A station whose
-/// stream could not be resolved is left out, since there is nothing to play.
+/// stream could not be resolved is left out, since there is nothing to play. Anyone can list
+/// a station and the link goes straight to ffmpeg, so only `http(s)` ones are kept.
 fn stations(info: &Value) -> Vec<Station> {
     let Some(list) = info.as_array() else {
         tracing::warn!("the radio-browser answer was not a list");
@@ -65,7 +69,7 @@ fn station_of(entry: &Value) -> Option<Station> {
         .get("url_resolved")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|url| !url.is_empty())?
+        .filter(|url| matches!(classify(url), Query::Link(_)))?
         .to_owned();
 
     let name = entry
@@ -129,6 +133,7 @@ mod tests {
     fn a_station_without_a_playable_url_is_left_out() {
         let info = serde_json::json!([
             { "name": "Broken", "url": "https://example.com/aac", "url_resolved": null },
+            { "name": "Local file", "url_resolved": "file:///etc/passwd" },
             { "name": "Working", "url": "https://example.com/x", "url_resolved": " https://example.com/x.m3u8 " }
         ]);
 
