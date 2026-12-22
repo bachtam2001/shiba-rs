@@ -198,7 +198,7 @@ pub fn help_embed(prefix: &str) -> CreateEmbed {
 /// Shiba's own help. `>help <command>` answers like `/help <command>`; with nothing
 /// typed it shows the overview.
 #[poise::command(prefix_command)]
-pub async fn help(ctx: Context<'_>, command: Option<String>) -> Result<(), CommandError> {
+pub async fn help(ctx: Context<'_>, #[rest] command: Option<String>) -> Result<(), CommandError> {
     let embed = match command {
         Some(name) => crate::commands::help::command_embed(ctx, &name)?,
         None => help_embed(&ctx.data().config.shiba.prefix),
@@ -526,5 +526,6 @@ mod tests {
         assert!(!text.contains("!guess") && !text.contains(">pl"), "{text}");
         assert!(crate::commands::help::find(&commands, "khongco").is_none());
         assert!(crate::commands::help::find(&commands, " ").is_none());
+        assert!(crate::commands::help::find(&commands, "pl save").is_some());
     }
 }
