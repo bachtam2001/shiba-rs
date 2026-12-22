@@ -33,7 +33,10 @@ pub async fn nextup(ctx: Context<'_>) -> Result<(), CommandError> {
 
         guild_data.playlist.front().map(|item| {
             if item.is_live() {
-                format!("{live_label} · {}", crate::ytdl::live::live_name(item.title(), item.url()))
+                format!(
+                    "{live_label} · {}",
+                    crate::ytdl::live::live_name(item.title(), item.url())
+                )
             } else {
                 item.title().unwrap_or_default().to_owned()
             }
@@ -45,7 +48,9 @@ pub async fn nextup(ctx: Context<'_>) -> Result<(), CommandError> {
             tracing::info!("showing what is next");
             turto_say(ctx, NextUp { title: &title }).await?;
         }
-        None => turto_say(ctx, EmptyPlaylist).await?,
+        None => {
+            turto_say(ctx, EmptyPlaylist).await?;
+        }
     }
 
     Ok(())

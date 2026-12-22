@@ -159,8 +159,15 @@ mod tests {
     #[test]
     fn shiba_help_takes_an_optional_command_name() {
         let help = super::admin::help();
-        assert_eq!(help.parameters.len(), 1, "`>help <command>` has one argument");
-        assert!(!help.parameters[0].required, "`>help` alone still shows the overview");
+        assert_eq!(
+            help.parameters.len(),
+            1,
+            "`>help <command>` has one argument"
+        );
+        assert!(
+            !help.parameters[0].required,
+            "`>help` alone still shows the overview"
+        );
     }
 
     /// Every prefix name and alias reaches its own command through poise's real lookup,
@@ -174,8 +181,14 @@ mod tests {
             for name in names {
                 let (found, _, _) = poise::find_command(&commands, name, true, &mut Vec::new())
                     .unwrap_or_else(|| panic!("`>{name}` finds no command"));
-                assert!(found.prefix_action.is_some(), "`>{name}` lands on a slash-only command");
-                assert_eq!(found.name, command.name, "`>{name}` lands on the wrong command");
+                assert!(
+                    found.prefix_action.is_some(),
+                    "`>{name}` lands on a slash-only command"
+                );
+                assert_eq!(
+                    found.name, command.name,
+                    "`>{name}` lands on the wrong command"
+                );
             }
         }
     }

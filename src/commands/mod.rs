@@ -21,6 +21,7 @@ pub mod leaderboard;
 mod leave;
 mod lyrics;
 mod move_item;
+mod nextup;
 mod pause;
 mod play;
 mod playlist;
@@ -115,24 +116,23 @@ mod tests {
     }
 
     /// `/help` takes its command name by autocomplete instead of a choice list, so no
-    /// command is left out to fit a limit: every registered command is offered when its
+    /// command is left out to fit a limit: every command is offered when its
     /// name is typed.
     #[test]
-    fn every_registered_command_is_offered_by_the_help_autocomplete() {
-        for kind in registry() {
-            let offered = matching(kind.name());
-
+    fn every_command_is_offered_by_the_help_autocomplete() {
+        let commands = crate::bot::all_commands(&Default::default(), &Default::default());
+        for command in &commands {
             assert!(
-                offered.iter().any(|name| name == kind.name()),
+                matching(&commands, &command.name).contains(&command.name),
                 "`{}` is not offered by the `/help` autocomplete",
-                kind.name()
+                command.name
             );
         }
 
         // The typed prefix is what keeps the suggestions inside Discord's 25.
-        assert_eq!(matching("sk"), vec!["skip", "skipto"]);
+        assert_eq!(matching(&commands, "sk"), vec!["skip", "skipto"]);
 
-        let everything = matching("");
+        let everything = matching(&commands, "");
         assert!(
             everything.len() <= 25,
             "`/help` offers {} suggestions, Discord allows at most 25",

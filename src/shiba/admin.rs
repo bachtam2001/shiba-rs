@@ -9,7 +9,7 @@
 
 use std::sync::LazyLock;
 
-use crate::models::{alias::Context, error::CommandError};
+use crate::models::{alias::Command, alias::Context, error::CommandError};
 use poise::CreateReply;
 use regex::Regex;
 use serenity::all::{
@@ -116,63 +116,83 @@ fn with_prefix(text: &str, prefix: &str) -> String {
     out
 }
 
+/// The overview's fields, title and text, with every command written after a `>`.
+/// `>help <command>` quotes its lines for a command that has no help text of its own.
+const OVERVIEW: &[(&str, &str)] = &[
+    (
+        "Về bot",
+        "Tác giả: Bạch Ngọc Minh Tâm và Nguyễn Minh Trí \n Một bot đơn giản để phục vụ server cho nhóm bạn của tác giả.",
+    ),
+    (
+        "Nhạc",
+        ">p {link Youtube hay tên bài} phát nhạc và xếp hàng đợi (>play) \n >pause, >resume, >stop, >s (vote skip), >skipto {số}, >back, >replay \n >seek {thời điểm}, >fw / >bw {số giây}, >volume {0-100} \n >now xem bài đang phát, >next bài kế tiếp, >history, >grab, >lyrics \n >search {tên bài} chọn 1 trong 5 kết quả \n >summon gọi vào voice, >disconnect cho rời voice",
+    ),
+    (
+        "Hàng đợi",
+        ">q xem hàng đợi, >insert {bài} thêm lên đầu \n >remove {số}, >undo (xoá bài cuối), >clear, >move, >swap, >shuffle, >reverse, >loop \n >rmdupes (bài trùng), >rmabsent (bài của người đã rời voice), >rmuser {@người}",
+    ),
+    (
+        "Tự động, radio, hiệu ứng",
+        ">autoplay bật/tắt tự phát bài tiếp theo \n >autoleave bật/tắt tự rời voice (24/7) \n >radio {tên đài} nghe radio, vd \" >radio vov \" \n >filter {bassboost | nightcore | 8d | speed | pitch | ...}, >filter off, >filters xem đang bật gì",
+    ),
+    (
+        "Playlist đã lưu",
+        ">pl save {tên} lưu bài đang phát và hàng đợi, >pl add {tên} thêm bài đang phát \n >pl load {tên} [@người] [shuffle], >pl list [@người], >pl show {tên} \n >pl delete {tên}, >pl rename {cũ} {mới} (>pl = >collection)",
+    ),
+    (
+        "Đoán bài hát",
+        ">guess [số lượt] [link playlist | thể loại | chữ tìm kiếm] bắt đầu (>gts) \n >gskip vote bỏ bài, >guess stop hoặc >stopguess để dừng \n >guess genre add/remove/list quản lý thể loại của server",
+    ),
+    (
+        "Thống kê",
+        ">me xem bạn hay nghe gì, >top [week | month | all] bài phát nhiều nhất, >lb bảng điểm đoán bài",
+    ),
+    (
+        "Random",
+        ">roll / >rollroom [số giây 5-90] roll người trong voice, mặc định 5s \n >listroom xem channel đang chơi \n >remainTurn [ít nhất] [nhiều nhất] số lượt chơi còn lại, 1-20 \n >choose {lựa chọn, ngăn cách bởi dấu phẩy} chọn ngẫu nhiên",
+    ),
+    (
+        "Chọc ghẹo",
+        ">mock [nội dung], >shout [nội dung], >etou [nội dung], >owo \n >penis [@người] <:cuoi_deu:772700153806716928>, >simprate [@người] <:meow_woah:759037054968397904> \n >nhagiatran (>nvat) [nội dung], >hasagi, >fine, >thankyou, >tth, >buon, >thuoc, >gud \n >bonk, >luv, >hug [@người], >kkk, >shiba, >corgi, >meme, >mademeuwu",
+    ),
+    (
+        "Khác",
+        ">createvote [message id] thêm emoji vote vào tin nhắn \n >delete [số tin, mặc định 5] (>rmmsg) xoá tin nhắn, chỉ ở channel cho phép \n >confession (>cfs): nhắn riêng cho bot, chọn server rồi gửi nội dung, cfs sẽ lên channel confession. Sửa hay xoá tin đã gửi cho bot thì cfs cũng sửa hay xoá theo",
+    ),
+];
+
+/// The command names written after a `>` in `text`.
+fn names_in(text: &str) -> impl Iterator<Item = &str> {
+    text.split('>')
+        .skip(1)
+        .filter_map(|rest| rest.split(|c: char| !c.is_ascii_alphanumeric()).next())
+        .filter(|name| !name.is_empty())
+}
+
+/// The overview lines that mention `command`, by its name or any alias.
+pub fn usage(command: &Command, prefix: &str) -> String {
+    let is_named = |name: &str| {
+        std::iter::once(&command.name)
+            .chain(&command.aliases)
+            .any(|own| own.eq_ignore_ascii_case(name))
+    };
+    let lines: Vec<&str> = OVERVIEW
+        .iter()
+        .flat_map(|(_, text)| text.lines())
+        .filter(|line| names_in(line).any(is_named))
+        .map(str::trim)
+        .collect();
+    with_prefix(&lines.join("\n"), prefix)
+}
+
 /// Shiba's help embed. Every `>` command name is shown with the configured `prefix`.
 pub fn help_embed(prefix: &str) -> CreateEmbed {
     let p = |text: &str| with_prefix(text, prefix);
     CreateEmbed::new()
         .colour(Colour::RED)
         .author(CreateEmbedAuthor::new("Thông tin nhanh:"))
-        .description(p("Gõ \" >help {tên lệnh} \" (vd \" >help autoleave \") hoặc /help để xem chi tiết từng lệnh nhạc."))
-        .field(
-            "Về bot",
-            "Tác giả: Bạch Ngọc Minh Tâm và Nguyễn Minh Trí \n Một bot đơn giản để phục vụ server cho nhóm bạn của tác giả.",
-            false,
-        )
-        .field(
-            "Nhạc",
-            p(">p {link Youtube hay tên bài} phát nhạc và xếp hàng đợi (>play) \n >pause, >resume, >stop, >s (vote skip), >skipto {số}, >back, >replay \n >seek {thời điểm}, >fw / >bw {số giây}, >volume {0-100} \n >now xem bài đang phát, >next bài kế tiếp, >history, >grab, >lyrics \n >search {tên bài} chọn 1 trong 5 kết quả \n >summon gọi vào voice, >disconnect cho rời voice"),
-            false,
-        )
-        .field(
-            "Hàng đợi",
-            p(">q xem hàng đợi, >insert {bài} thêm lên đầu \n >remove {số}, >undo (xoá bài cuối), >clear, >move, >swap, >shuffle, >reverse, >loop \n >rmdupes (bài trùng), >rmabsent (bài của người đã rời voice), >rmuser {@người}"),
-            false,
-        )
-        .field(
-            "Tự động, radio, hiệu ứng",
-            p(">autoplay bật/tắt tự phát bài tiếp theo \n >autoleave bật/tắt tự rời voice (24/7) \n >radio {tên đài} nghe radio, vd \" >radio vov \" \n >filter {bassboost | nightcore | 8d | speed | pitch | ...}, >filter off, >filters xem đang bật gì"),
-            false,
-        )
-        .field(
-            "Playlist đã lưu",
-            p(">pl save {tên} lưu bài đang phát và hàng đợi, >pl add {tên} thêm bài đang phát \n >pl load {tên} [@người] [shuffle], >pl list [@người], >pl show {tên} \n >pl delete {tên}, >pl rename {cũ} {mới} (>pl = >collection)"),
-            false,
-        )
-        .field(
-            "Đoán bài hát",
-            p(">guess [số lượt] [link playlist | thể loại | chữ tìm kiếm] bắt đầu (>gts) \n >gskip vote bỏ bài, >guess stop hoặc >stopguess để dừng \n >guess genre add/remove/list quản lý thể loại của server"),
-            false,
-        )
-        .field(
-            "Thống kê",
-            p(">me xem bạn hay nghe gì, >top [week | month | all] bài phát nhiều nhất, >lb bảng điểm đoán bài"),
-            false,
-        )
-        .field(
-            "Random",
-            p(">roll / >rollroom [số giây 5-90] roll người trong voice, mặc định 5s \n >listroom xem channel đang chơi \n >remainTurn [ít nhất] [nhiều nhất] số lượt chơi còn lại, 1-20 \n >choose {lựa chọn, ngăn cách bởi dấu phẩy} chọn ngẫu nhiên"),
-            false,
-        )
-        .field(
-            "Chọc ghẹo",
-            p(">mock [nội dung], >shout [nội dung], >etou [nội dung], >owo \n >penis [@người] <:cuoi_deu:772700153806716928>, >simprate [@người] <:meow_woah:759037054968397904> \n >nhagiatran (>nvat) [nội dung], >hasagi, >fine, >thankyou, >tth, >buon, >thuoc, >gud \n >bonk, >luv, >hug [@người], >kkk, >shiba, >corgi, >meme, >mademeuwu"),
-            false,
-        )
-        .field(
-            "Khác",
-            p(">createvote [message id] thêm emoji vote vào tin nhắn \n >delete [số tin, mặc định 5] (>rmmsg) xoá tin nhắn, chỉ ở channel cho phép \n >confession (>cfs): nhắn riêng cho bot, chọn server rồi gửi nội dung, cfs sẽ lên channel confession. Sửa hay xoá tin đã gửi cho bot thì cfs cũng sửa hay xoá theo"),
-            false,
-        )
+        .description(p("Gõ \" >help {tên lệnh} \" (vd \" >help autoleave \") hoặc /help để xem chi tiết từng lệnh."))
+        .fields(OVERVIEW.iter().map(|(name, text)| (*name, p(text), false)))
 }
 
 /// Shiba's own help. `>help <command>` answers like `/help <command>`; with nothing
@@ -446,11 +466,18 @@ mod tests {
     /// cannot fall behind the bot again.
     #[test]
     fn the_help_embed_names_every_prefix_command() {
-        let text = serde_json::to_value(help_embed(">")).unwrap().to_string().to_lowercase();
+        let text = serde_json::to_value(help_embed(">"))
+            .unwrap()
+            .to_string()
+            .to_lowercase();
         let named: std::collections::HashSet<&str> = text
             .split('>')
             .skip(1)
-            .map(|rest| rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap())
+            .map(|rest| {
+                rest.split(|c: char| !c.is_ascii_alphanumeric())
+                    .next()
+                    .unwrap()
+            })
             .collect();
 
         let commands = crate::bot::all_commands(&Default::default(), &Default::default());
@@ -465,6 +492,39 @@ mod tests {
             })
             .map(|c| c.name.clone())
             .collect();
-        assert!(missing.is_empty(), "not in the `>help` overview: {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "not in the `>help` overview: {missing:?}"
+        );
+    }
+
+    /// Every command the overview advertises exists, and `>help <name>` finds something to
+    /// say about it. `>next` used to be listed with its module left out of the build, and
+    /// `>help radio` answered that there is no such command.
+    #[test]
+    fn every_name_in_the_overview_can_be_run_and_looked_up() {
+        let commands = crate::bot::all_commands(&Default::default(), &Default::default());
+        for name in OVERVIEW.iter().flat_map(|(_, text)| names_in(text)) {
+            let (command, _, _) = poise::find_command(&commands, name, true, &mut Vec::new())
+                .unwrap_or_else(|| panic!("`>{name}` is listed but does not exist"));
+            assert!(command.prefix_action.is_some(), "`>{name}` is slash-only");
+            assert!(
+                crate::commands::help::find(&commands, name).is_some(),
+                "`>help {name}` finds nothing"
+            );
+            assert!(!usage(command, "!").is_empty(), "`>help {name}` is empty");
+        }
+
+        let pl = poise::find_command(&commands, "pl", true, &mut Vec::new())
+            .unwrap()
+            .0;
+        let text = usage(pl, "!");
+        assert!(
+            text.contains("!pl save") && text.contains("!pl delete"),
+            "{text}"
+        );
+        assert!(!text.contains("!guess") && !text.contains(">pl"), "{text}");
+        assert!(crate::commands::help::find(&commands, "khongco").is_none());
+        assert!(crate::commands::help::find(&commands, " ").is_none());
     }
 }
